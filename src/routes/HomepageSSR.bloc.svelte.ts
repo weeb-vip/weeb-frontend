@@ -1,6 +1,7 @@
 import { DEFAULT_IMAGE_POLICY, type ImagePolicy } from '$lib/stores/image-policy';
 import {
   createQuery,
+  keepPreviousData,
   type QueryClient,
   type QueryObserverResult,
 } from '@tanstack/svelte-query';
@@ -38,6 +39,9 @@ const RECENTLY_AIRED_MS = 30 * 60 * 1000;
 
 /** How many recently-aired entries lead the rail. */
 const RECENTLY_AIRED_SLOTS = 2;
+
+/** How far back the airing window starts, so a just-aired episode is still on the rail. */
+const AIRING_LOOKBACK_MS = 60 * 60 * 1000;
 
 export interface HomeAnime {
   id: string;
@@ -217,6 +221,13 @@ export class HomepageBloc {
   /** The rail's current selection. Sticky: it survives the pointer leaving. */
   #pinnedId = $state<string | null>(null);
   #tick = $state(0);
+  /**
+   * Where the airing window starts. Fixed at mount, it went stale: as episodes
+   * finished they dropped off the rail and nothing took their place, so a page
+   * left open long enough emptied the rail and the hero fell back to top-rated.
+   * Moving it forward re-keys the query and fetches the window from "now".
+   */
+  #airingFrom = $state<Date>(new Date(0));
 
   constructor({
     source = () => ({
@@ -272,18 +283,24 @@ export class HomepageBloc {
     );
 
     // An hour back, so an episode that aired moments ago is still on the rail.
-    const from = new Date(clock().getTime() - 60 * 60 * 1000);
+    const initialFrom = new Date(clock().getTime() - AIRING_LOOKBACK_MS);
+    this.#airingFrom = initialFrom;
     this.#airingQuery = fromStore(
       createQuery(
-        {
-          ...airing(from, null, 7, 10),
-          initialData: currentlyAiringData ?? undefined,
+        toStore(() => ({
+          ...airing(this.#airingFrom, null, 7, 10),
+          // Only the window the page was rendered with has a payload already.
+          initialData:
+            this.#airingFrom === initialFrom ? (currentlyAiringData ?? undefined) : undefined,
+          // Keep the rail on screen while the moved window loads, rather than
+          // blanking it and flashing the fallback hero.
+          placeholderData: keepPreviousData,
           refetchOnWindowFocus: false,
           refetchOnMount: true,
           staleTime: 2 * 60 * 1000,
           gcTime: 5 * 60 * 1000,
           refetchOnReconnect: false,
-        },
+        })),
         queryClient,
       ),
     );
@@ -317,7 +334,10 @@ export class HomepageBloc {
     if (this.#source().isTokenExpired) this.#session.clearTokens();
 
     if (typeof setInterval === 'function') {
-      const tick = setInterval(() => (this.#tick += 1), TICK_MS);
+      const tick = setInterval(() => {
+        this.#tick += 1;
+        this.refreshAiringIfFinished();
+      }, TICK_MS);
       teardowns.push(() => clearInterval(tick));
     }
 
@@ -375,6 +395,33 @@ export class HomepageBloc {
     for (const key of [['homedata'], ['currentlyAiring'], ['seasonal-anime']]) {
       void this.#queryClient.refetchQueries({ queryKey: key });
     }
+  }
+
+  /**
+   * Moves the airing window to now once any episode in it has finished since
+   * it was fetched, so the rail drops the finished show and picks up the next
+   * one. Run on every tick; a tab that slept through several endings catches
+   * up with one fetch on its next tick.
+   */
+  refreshAiringIfFinished(): void {
+    const nowMs = this.#clock().getTime();
+    const fetchedAt = this.#airingFrom.getTime() + AIRING_LOOKBACK_MS;
+    const shows =
+      this.#airingQuery.current.data?.currentlyAiring ??
+      this.#source().currentlyAiringData?.currentlyAiring ??
+      [];
+
+    const finished = shows.some((anime) => {
+      const timing = anime?.nextEpisode
+        ? resolveEpisodeTiming(anime.nextEpisode, anime.broadcast, null, this.#clock())
+        : null;
+      if (!timing) return false;
+      const endMs =
+        timing.airDateTime.getTime() + (parseDurationToMinutes(anime.duration) || 24) * 60 * 1000;
+      return endMs > fetchedAt && endMs <= nowMs;
+    });
+
+    if (finished) this.#airingFrom = new Date(nowMs - AIRING_LOOKBACK_MS);
   }
 
   // ── Season shelf ──────────────────────────────────────────────
