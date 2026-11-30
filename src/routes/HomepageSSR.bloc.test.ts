@@ -814,3 +814,70 @@ describe('the single clock', () => {
     expect(airing.mock.calls[0].slice(1)).toEqual([null, 7, 10]);
   });
 });
+
+/* ── Refreshing the airing window ────────────────────────────────────────── */
+
+describe('refreshing the airing window after an episode finishes', () => {
+  /** A bloc whose clock the test moves, and an airing port that records each window start. */
+  function movingClock(shows: HomeAnime[]) {
+    let now = NOW;
+    const airing = vi.fn((from: Date, _to?: Date | null, days?: number, limit?: number) => ({
+      queryKey: ['currentlyAiring', from.toISOString(), days, limit] as const,
+      queryFn: never
+    }));
+    const { bloc } = makeBloc(
+      { currentlyAiringData: { currentlyAiring: shows } },
+      { airing, clock: () => now }
+    );
+    const starts = () => airing.mock.calls.map(([from]) => from.toISOString());
+    return { bloc, starts, setNow: (iso: string) => (now = new Date(iso)) };
+  }
+
+  it('leaves the window alone while nothing has finished', () => {
+    const { bloc, starts, setNow } = movingClock([airingShow('soon', '2025-03-01T13:00:00Z')]);
+    setNow('2025-03-01T13:20:00Z'); // live, not finished (24 min)
+    bloc.refreshAiringIfFinished();
+    flushSync();
+    expect(new Set(starts())).toEqual(new Set(['2025-03-01T11:00:00.000Z']));
+  });
+
+  it('moves the window to now once an episode has ended', () => {
+    const { bloc, starts, setNow } = movingClock([airingShow('soon', '2025-03-01T13:00:00Z')]);
+    setNow('2025-03-01T13:25:00Z');
+    bloc.refreshAiringIfFinished();
+    flushSync();
+    expect(starts()).toContain('2025-03-01T12:25:00.000Z');
+  });
+
+  it('does not refetch again for an episode that ended before the last fetch', () => {
+    // Ended 11:54, before the page was fetched at 12:00.
+    const { bloc, starts, setNow } = movingClock([airingShow('earlier', '2025-03-01T11:30:00Z')]);
+    setNow('2025-03-01T12:30:00Z');
+    bloc.refreshAiringIfFinished();
+    flushSync();
+    expect(new Set(starts())).toEqual(new Set(['2025-03-01T11:00:00.000Z']));
+  });
+
+  it('keeps the rail showing while the moved window loads', () => {
+    const { bloc, setNow } = movingClock([
+      airingShow('soon', '2025-03-01T13:00:00Z'),
+      airingShow('later', '2025-03-01T18:00:00Z')
+    ]);
+    setNow('2025-03-01T13:25:00Z');
+    bloc.refreshAiringIfFinished();
+    flushSync();
+    expect(idsOf(bloc.airingEntries)).toEqual(['soon', 'later']);
+  });
+
+  it('checks on every tick', () => {
+    vi.useFakeTimers();
+    const { bloc, starts, setNow } = movingClock([airingShow('soon', '2025-03-01T13:00:00Z')]);
+    const stop = bloc.init();
+    setNow('2025-03-01T13:25:00Z');
+    vi.advanceTimersByTime(30_000);
+    flushSync();
+    expect(starts()).toContain('2025-03-01T12:25:00.000Z');
+    stop();
+    vi.useRealTimers();
+  });
+});
