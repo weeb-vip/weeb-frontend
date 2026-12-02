@@ -27,6 +27,7 @@ import { animeHref, seasonLabel, seriesLinkFor } from '$lib/services/utils';
 import { isFeatureEnabled } from '$lib/utils/analytics';
 import { animeNotificationStore } from '$lib/stores/animeNotifications';
 import { configStore } from '$lib/stores/config';
+import { refreshAfterListWrite } from '$lib/services/refresh-after-list-write';
 import { getAnimeTitle, preferencesStore, type TitleLanguage } from '$lib/stores/preferences';
 import { getSafeImageUrl, resizeCdnUrl } from '$lib/utils/image';
 import { defaultQueryClient } from '$lib/components/tracking/WorkStatusControl';
@@ -216,6 +217,8 @@ export interface ShowContentDeps {
   clock?: () => Date;
   imageUrl?: (id: string, path?: string) => string;
   queryClient?: QueryClient;
+  /** Re-reads the page after a list write; the show's loader data holds `userAnime`. */
+  refresh?: (queryClient: QueryClient) => Promise<void>;
   /** How often to re-ask an unresolved feature flag, and how many times. */
   flagPollMs?: number;
   flagMaxTries?: number;
@@ -332,6 +335,7 @@ export class ShowContentBloc {
     clock = getCurrentTime,
     imageUrl = getSafeImageUrl,
     queryClient = defaultQueryClient(),
+    refresh = refreshAfterListWrite,
     flagPollMs = 250,
     flagMaxTries = 25,
   }: ShowContentDeps = {}) {
@@ -386,7 +390,7 @@ export class ShowContentBloc {
       createMutation(
         {
           mutationFn: (input: UserAnimeInput) => this.#tracking.save(input),
-          onSuccess: () => queryClient.invalidateQueries(),
+          onSuccess: () => refresh(queryClient),
           onError: (error: unknown) =>
             this.#notify.error(
               String((error as { message?: unknown })?.message ?? 'Failed to update your list'),
@@ -404,7 +408,7 @@ export class ShowContentBloc {
           // Both the episode list and the aggregate count move: list-service
           // derives userAnime.episodes from these rows, so the show's own query
           // is stale too.
-          onSuccess: () => queryClient.invalidateQueries(),
+          onSuccess: () => refresh(queryClient),
           onError: (error: unknown) =>
             this.#notify.error(
               String((error as { message?: unknown })?.message ?? 'Failed to mark that episode'),
