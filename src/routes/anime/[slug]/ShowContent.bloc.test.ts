@@ -126,6 +126,7 @@ interface Options {
   titleLanguage?: 'english' | 'japanese';
   flagPollMs?: number;
   flagMaxTries?: number;
+  refresh?: Mock<(client: QueryClient) => Promise<void>>;
 }
 
 function build(options: Options = {}) {
@@ -142,6 +143,7 @@ function build(options: Options = {}) {
   const viewport = options.viewport ?? stubViewport();
   const navigate = options.navigate ?? vi.fn();
   const configInit = vi.fn(async () => ({}));
+  const refresh = options.refresh ?? vi.fn(async (c: QueryClient) => void (await c.invalidateQueries()));
 
   const bloc = new ShowContentBloc({
     source: options.source ?? livePayload().source,
@@ -158,6 +160,7 @@ function build(options: Options = {}) {
     clock: () => NOW,
     imageUrl: (id: string, path?: string) => (path ? `cdn/${path}/${id}` : `cdn/${id}`),
     queryClient: client,
+    refresh,
     flagPollMs: options.flagPollMs ?? 250,
     flagMaxTries: options.flagMaxTries ?? 25,
   });
@@ -173,6 +176,7 @@ function build(options: Options = {}) {
     notify,
     viewport,
     navigate,
+    refresh,
     configInit,
   };
 }
@@ -827,6 +831,16 @@ describe('setScore', () => {
     episodeCount: 12,
     userAnime: { id: 'u1', status: 'WATCHING', score: 5, episodes: 3 },
   };
+
+  it('re-reads the page once the write lands, since the status lives in loader data', async () => {
+    const client = inertClient();
+    seedDetails(client, tracked);
+    const { bloc, refresh } = build({ client });
+
+    bloc.setScore('8');
+
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith(client));
+  });
 
   it('sends the whole row, so a score write cannot blank the status', async () => {
     const client = inertClient();

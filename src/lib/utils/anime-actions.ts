@@ -3,6 +3,7 @@ import { get } from 'svelte/store';
 import { toast } from 'svelte-sonner';
 import { Status, type UserAnimeInput } from "../../gql/graphql";
 import { getQueryClient } from '$lib/services/query-client';
+import { refreshAfterListWrite } from '$lib/services/refresh-after-list-write';
 import { upsertAnime as upsertAnimeQuery, deleteAnime as deleteAnimeQuery } from "$lib/services/query-options";
 import type { loggedInStore, loginModalStore } from '$lib/stores/auth';
 
@@ -27,11 +28,9 @@ export function useAddAnimeWithToast() {
       const queryConfig = upsertAnimeQuery();
       return queryConfig.mutationFn(variables);
     },
-    onSuccess: (data, variables) => {
-      console.log('🎯 Add anime success - invalidating queries for anime:', variables.input.animeID);
-
-      // Invalidate all relevant queries using query client from context
-      queryClient.invalidateQueries();
+    onSuccess: () => {
+      // Returned so the mutation stays pending until the page shows the change.
+      return refreshAfterListWrite(queryClient);
     },
     onError: (error, variables) => {
       console.error('❌ Add anime mutation failed:', error);
@@ -92,11 +91,8 @@ export function useDeleteAnimeWithToast() {
       const queryConfig = deleteAnimeQuery();
       return queryConfig.mutationFn(animeId);
     },
-    onSuccess: (data, animeId) => {
-      console.log('🗑️ Delete anime success - invalidating queries for anime:', animeId);
-
-      // Invalidate all relevant queries using query client from context
-      queryClient.invalidateQueries();
+    onSuccess: () => {
+      return refreshAfterListWrite(queryClient);
     },
     onError: (error, animeId) => {
       console.error('❌ Delete anime mutation failed:', error);
