@@ -6,7 +6,7 @@ import {
   type ShowContentDeps,
   type ViewportPort,
 } from '../../../routes/anime/[slug]/ShowContent.bloc.svelte';
-import { CHARACTERS, FULL_ANIME, MINIMAL_ANIME, TRACKED_ANIME, UNAIRED_ANIME } from './show-fixtures';
+import { FULL_ANIME, MINIMAL_ANIME, TRACKED_ANIME, UNAIRED_ANIME } from './show-fixtures';
 
 /**
  * A window that never moves and a document with no sections in it. The scroll
@@ -29,7 +29,7 @@ const NOW = new Date('2024-01-19T12:00:00Z');
 let key = 0;
 
 function bloc(
-  ssr: { anime?: any; error?: unknown; characters?: any } = {},
+  ssr: { anime?: any; error?: unknown } = {},
   overrides: Partial<ShowContentDeps> = {},
 ): ShowContentBloc {
   // A unique key per story, so two stories on one page cannot share a cache
@@ -39,7 +39,6 @@ function bloc(
     source: () => ({
       animeId: ssr.anime?.id ?? 'a1',
       ssrAnimeData: ssr.anime ? { anime: ssr.anime } : null,
-      ssrCharactersData: ssr.characters ?? CHARACTERS,
       ssrError: ssr.error ?? null,
     }),
     details: (id) => ({ queryKey: [tag, 'details', id], queryFn: () => new Promise(() => {}) }),
@@ -108,7 +107,7 @@ export const OnMyList: Story = {
  */
 export const MinimalRecord: Story = {
   args: {
-    bloc: bloc({ anime: MINIMAL_ANIME, characters: { charactersAndStaffByAnimeId: [] } }),
+    bloc: bloc({ anime: MINIMAL_ANIME }),
   },
 };
 

@@ -1,0 +1,146 @@
+/*
+  Page-to-page view transitions (see $lib/client/view-transition.ts).
+
+  The page itself crossfades quickly. Elements named on both pages -- a title's
+  art and its name, from the homepage hero into the title page -- move and
+  resize between the two positions on a slower, eased curve, which is the
+  "hero shrinks into the page" motion.
+*/
+
+:root {
+  /* The timings in one place. */
+  --vt-page: 260ms;   /* the page's own crossfade */
+  --vt-move: 700ms;   /* pieces moving between the two layouts */
+  --vt-enter: 600ms;  /* pieces only one page has, rising in */
+  --vt-leave: 220ms;  /* pieces only the old page had, fading out */
+  /* Moving pieces ease in and out, so the travel is spread across the whole
+     duration. A front-loaded curve did 80% of the move in the first 150ms
+     and read as a snap however long the animation was. */
+  --vt-ease: cubic-bezier(0.45, 0.05, 0.2, 1);
+  /* Pieces rising in can arrive quickly and settle. */
+  --vt-ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--vt-page);
+}
+
+/* During a title morph, the rest of the page (shelves, sections, everything
+   unnamed) waits for the moving pieces to get going, then fades in behind
+   them, instead of landing in the first quarter-second and making the hero
+   look late. */
+html[data-vt='title']::view-transition-old(root) {
+  animation: title-leave var(--vt-leave) ease-in both;
+}
+html[data-vt='title']::view-transition-new(root) {
+  animation: page-enter var(--vt-enter) var(--vt-ease-enter) 240ms both;
+}
+@keyframes page-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Everything that moves from the homepage hero into the title page travels on
+   one curve and one duration, so the pieces arrive together. */
+::view-transition-group(.title-art),
+::view-transition-group(.title-name),
+::view-transition-group(.title-cover),
+::view-transition-group(.title-move),
+::view-transition-group(.title-panel) {
+  animation-duration: var(--vt-move);
+  animation-timing-function: var(--vt-ease);
+}
+
+/* Text blocks (score, genres, synopsis, the action, Watch on) change width
+   between the two layouts. Scaling their snapshots would stretch the type, so
+   each keeps its natural size, pinned to the top-left of its moving box, and
+   the old and new crossfade inside it. */
+::view-transition-group(.title-move),
+::view-transition-group(.title-name) {
+  overflow: clip;
+}
+::view-transition-old(.title-move),
+::view-transition-new(.title-move),
+::view-transition-old(.title-name),
+::view-transition-new(.title-name) {
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+  animation-duration: var(--vt-move);
+}
+
+/* The art changes shape -- a full-height banner into a band -- so both
+   snapshots fill the moving box and crop, rather than squashing. */
+::view-transition-old(.title-art),
+::view-transition-new(.title-art) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation-duration: var(--vt-move);
+}
+
+/* The title page's own pieces -- the eyebrow, the native title and series
+   line, the facts, the context card -- arriving from the homepage, which does
+   not have them: each rises a little and fades in, staggered so the eye
+   follows the moving pieces into place first. `:only-child` is the
+   arriving-without-a-counterpart case; between two title pages the same names
+   morph instead. */
+::view-transition-new(.title-enter):only-child {
+  animation: title-enter var(--vt-enter) var(--vt-ease-enter) both;
+}
+::view-transition-new(title-eyebrow):only-child { animation-delay: 200ms; }
+::view-transition-new(title-sub):only-child { animation-delay: 260ms; }
+::view-transition-new(title-facts):only-child { animation-delay: 320ms; }
+::view-transition-new(title-aside):only-child { animation-delay: 400ms; }
+/* Back on the homepage: the airing rail rises in after the pieces start
+   moving. (The panel box is not its own layer -- see HeroBanner.) */
+::view-transition-new(hero-rail):only-child { animation-delay: 260ms; }
+/* The homepage-only lines in the panel (schedule, View Details) wait until
+   the moving pieces have mostly passed through their spot. */
+::view-transition-new(.title-late):only-child { animation-delay: 420ms; }
+/* A piece that usually moves but has nothing to move from this time -- the
+   homepage's airing badge when the title page has no "Season" eyebrow --
+   rises in late too, rather than fading in on top of a piece still moving
+   through its spot. */
+::view-transition-new(.title-move):only-child {
+  animation: title-enter var(--vt-enter) var(--vt-ease-enter) 420ms both;
+}
+
+/* Leaving for a page without them: out quickly, without a stagger. */
+::view-transition-old(.title-enter):only-child {
+  animation: title-leave var(--vt-leave) ease-in both;
+}
+
+::view-transition-group(.title-enter) {
+  animation-duration: var(--vt-enter);
+  animation-timing-function: var(--vt-ease);
+}
+
+@keyframes title-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes title-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+/* The header is the same on both pages: hold it still rather than fade it. */
+::view-transition-old(site-header),
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

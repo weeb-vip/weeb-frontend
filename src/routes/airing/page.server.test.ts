@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * /airing's server loader. One request, whose window is the load-bearing part:
- * the schedule view reads the next seven days out of it and the calendar view
- * reads the month, so a window that starts late silently empties the top of
+ * /airing's server loader. Two requests: the first screen of the schedule (the
+ * coming week), awaited, and the full two-month window, streamed. The windows
+ * are the load-bearing part: one that starts late silently empties the top of
  * the schedule.
  *
  * The GraphQL layer is mocked at `$lib/server/ssr-graphql`; nothing is fetched.
@@ -57,22 +57,43 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the window it asks for', () => {
-  it('is one request for the episode-bearing airing document', async () => {
+/** The call made for one of the two windows, found by its label. */
+const FIRST = 'currently airing data';
+const FULL = 'airing schedule (full)';
+const callFor = (label: string) => {
+  const call = fetchWithFallback.mock.calls.find((c) => c[2] === label);
+  if (!call) throw new Error(`no request labelled ${label}`);
+  return call;
+};
+
+describe('the windows it asks for', () => {
+  it('is two requests for the episode-bearing airing document', async () => {
     await run(event());
 
-    expect(fetchWithFallback).toHaveBeenCalledTimes(1);
-    expect(fetchWithFallback.mock.calls[0][0]).toBe(getCurrentlyAiringWithDatesAndEpisodes);
-    expect(fetchWithFallback.mock.calls[0][2]).toBe('currently airing data');
+    expect(fetchWithFallback).toHaveBeenCalledTimes(2);
+    expect(callFor(FIRST)[0]).toBe(getCurrentlyAiringWithDatesAndEpisodes);
+    expect(callFor(FULL)[0]).toBe(getCurrentlyAiringWithDatesAndEpisodes);
   });
 
-  it('runs from the first of this month to the last day of next month', async () => {
+  it('awaits only the first screen: the coming week, with a day of slack either side', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 3, 15, 12, 0, 0)); // 15 April
 
     await run(event());
 
-    expect(fetchWithFallback.mock.calls[0][1]).toEqual({
+    expect(callFor(FIRST)[1]).toEqual({
+      input: { startDate: new Date(2026, 3, 14), endDate: new Date(2026, 3, 24) },
+      limit: 100
+    });
+  });
+
+  it('streams the full window, from the first of this month to the last day of next month', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 3, 15, 12, 0, 0)); // 15 April
+
+    await run(event());
+
+    expect(callFor(FULL)[1]).toEqual({
       input: {
         startDate: new Date(2026, 3, 1),
         // Day 0 of month+2 is the last day of month+1: 31 May.
@@ -88,7 +109,7 @@ describe('the window it asks for', () => {
 
     await run(event());
 
-    const { input } = fetchWithFallback.mock.calls[0][1];
+    const { input } = callFor(FULL)[1];
     expect(input.startDate).toEqual(new Date(2026, 11, 1));
     expect(input.endDate).toEqual(new Date(2027, 0, 31));
   });
@@ -96,13 +117,42 @@ describe('the window it asks for', () => {
   it('asks for a hundred shows, enough for a month of schedule', async () => {
     await run(event());
 
-    expect(fetchWithFallback.mock.calls[0][1].limit).toBe(100);
+    expect(callFor(FIRST)[1].limit).toBe(100);
+    expect(callFor(FULL)[1].limit).toBe(100);
   });
 
   it('builds the fetcher against the configured host and the request cookies', async () => {
     await run(event());
 
     expect(makeSSRFetcher).toHaveBeenCalledWith('https://api.test/graphql', 'cookie-header');
+  });
+});
+
+describe('the streamed full schedule', () => {
+  it('is handed over as a promise of the full response, not awaited', async () => {
+    const full = { currentlyAiring: [{ id: 'later', episodes: [] }] };
+    let release!: (value: unknown) => void;
+    fetchWithFallback.mockImplementation((_doc: unknown, _vars: unknown, label: string) =>
+      label === FULL ? new Promise((resolve) => (release = resolve)) : Promise.resolve({ currentlyAiring: [] })
+    );
+
+    // Resolves while the full window is still outstanding.
+    const result = await run(event());
+    expect(result.fullSchedule).toBeInstanceOf(Promise);
+
+    release(full);
+    await expect(result.fullSchedule).resolves.toEqual(full);
+  });
+
+  it('never rejects: a failed full window leaves the page on its first screen', async () => {
+    fetchWithFallback.mockImplementation((_doc: unknown, _vars: unknown, label: string) =>
+      label === FULL ? Promise.reject(new Error('gateway 502')) : Promise.resolve({ currentlyAiring: [] })
+    );
+
+    const result = await run(event());
+
+    await expect(result.fullSchedule).resolves.toBeNull();
+    expect(result.ssrError).toBeNull();
   });
 });
 

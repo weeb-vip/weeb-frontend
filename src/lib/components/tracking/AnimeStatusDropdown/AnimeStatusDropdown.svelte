@@ -5,7 +5,8 @@
   import {
     AnimeStatusDropdownBloc,
     type AnimeStatusDropdownEntry,
-    type AnimeStatusDropdownVariant
+    type AnimeStatusDropdownVariant,
+    type StatusDropdownOption
   } from './AnimeStatusDropdown.bloc.svelte';
 
   let {
@@ -17,6 +18,8 @@
     onStatusChange,
     /** The reader asked for this entry to leave their list. */
     onDelete,
+    /** The statuses to offer; the watching ones when omitted. */
+    options,
     bloc: injected
   }: {
     entry: AnimeStatusDropdownEntry;
@@ -25,6 +28,7 @@
     buttonClassName?: string;
     onStatusChange?: (detail: { animeId: string; status: string }) => void;
     onDelete?: (detail: { animeId: string }) => void;
+    options?: readonly StatusDropdownOption[];
     bloc?: AnimeStatusDropdownBloc;
   } = $props();
 
@@ -43,6 +47,9 @@
     },
     get onDelete() {
       return onDelete;
+    },
+    get options() {
+      return options;
     }
   });
   const bloc = $derived(injected ?? ownBloc);

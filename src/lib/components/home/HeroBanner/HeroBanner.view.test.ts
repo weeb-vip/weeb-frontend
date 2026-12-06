@@ -275,7 +275,7 @@ describe('HeroBanner (rendering)', () => {
     it('leaves no empty paragraph behind when it does not', () => {
       const { container } = banner({ anime: { id: 'a1', titleEn: 'Frieren' } });
 
-      expect(container.querySelector('.hero-desc')).toBeNull();
+      expect(container.querySelector('.th-synopsis')).toBeNull();
     });
   });
 

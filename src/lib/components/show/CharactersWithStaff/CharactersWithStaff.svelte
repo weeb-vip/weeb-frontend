@@ -1,35 +1,63 @@
 <script lang="ts">
-  import Chip from '$lib/components/primitives/Chip';
-  import SafeImage from '$lib/components/primitives/SafeImage';
+  import Button from '$lib/components/primitives/Button';
+  import Skeleton from '$lib/components/primitives/Skeleton';
   import EmptyState from '$lib/components/primitives/EmptyState';
   import ErrorBanner from '$lib/components/primitives/ErrorBanner';
   import ChipGroup from '$lib/components/primitives/ChipGroup';
-  import {
-    CharactersWithStaffBloc,
-    type CharacterEntry,
-  } from './CharactersWithStaff.bloc.svelte';
+  import CharacterCard from '$lib/components/show/CharacterCard';
+  import { nearViewport } from '$lib/actions/nearViewport';
+  import { CharactersWithStaffBloc } from './CharactersWithStaff.bloc.svelte';
 
   /**
-   * The cast of a show, with the voice actors behind it.
+   * The first page of a show's cast, with the voice actors behind it. The
+   * whole cast lives at `castHref`, server-rendered and paged.
    *
-   * A view over the bloc: it decides what is on screen and which cards are
-   * open, this renders it.
+   * A view over the bloc: it decides what is on screen, this renders it.
    */
   let {
     animeId,
-    /** The loader's payload, when the page was rendered with the cast already in hand. */
-    ssrCharactersData = null,
-    bloc = new CharactersWithStaffBloc({ source: () => ({ animeId, ssrCharactersData }) }),
+    /** The full cast page, `/anime/<slug>/characters`. */
+    castHref,
+    bloc = new CharactersWithStaffBloc({ source: () => ({ animeId, castHref }) }),
   }: {
     animeId: string;
-    ssrCharactersData?: { charactersAndStaffByAnimeId?: CharacterEntry[] | null } | null;
+    castHref: string;
     bloc?: CharactersWithStaffBloc;
   } = $props();
 </script>
 
+<!-- The cast loads when this section comes within a screen of the viewport,
+     not with the page: it is below the fold and must not compete with the
+     hero. -->
+<div use:nearViewport={{ onNear: () => bloc.request() }}>
 {#if bloc.isLoading}
-  <div class="chars-loading">
-    <div class="chars-spinner"></div>
+  <!-- Without a script nothing would ever replace the skeleton, so it is
+       hidden and the server-rendered cast page offered in its place. The
+       <style> is unscoped on purpose: it has to reach the skeleton's class. -->
+  <noscript>
+    <style>.chars-loading { display: none !important; }</style>
+    <p class="chars-noscript"><a href={castHref}>See the full cast</a></p>
+  </noscript>
+  <!-- The cast's shape while it loads: the filter row and a grid of cards,
+       so the section holds its place and nothing below it jumps. -->
+  <div class="chars-root chars-loading" aria-busy="true" aria-label="Loading characters">
+    <div class="chars-skeleton-filters">
+      {#each ['w-12', 'w-14', 'w-24', 'w-16'] as width}
+        <Skeleton className="h-8 {width}" radius="full" />
+      {/each}
+    </div>
+    <div class="chars-grid">
+      {#each Array(12) as _, i (i)}
+        <div class="char-skeleton-card">
+          <Skeleton className="char-skeleton-portrait" radius="md" />
+          <div class="char-skeleton-lines">
+            <Skeleton className="h-3.5 w-3/4" radius="sm" />
+            <Skeleton className="h-3 w-1/3 mt-2" radius="sm" />
+            <Skeleton className="h-3 w-1/2 mt-2" radius="sm" />
+          </div>
+        </div>
+      {/each}
+    </div>
   </div>
 {:else if bloc.isError}
   <!-- A failed fetch is not an empty cast: the show may well have one, so this
@@ -45,112 +73,27 @@
   <EmptyState size="compact" message="No character data available." />
 {:else}
   <div class="chars-root">
-    <!-- `mode="toggle"` rather than ChipGroup's `tabs` default, which is what
-         this rendered as: a real `role="tablist"` of `role="tab"`s.
-         That was a promise the control cannot keep. Tabs name one of several
-         PANELS and reveal the one you pick, so assistive tech announces the move
-         and then expects a `tabpanel` to land in -- and there was none here, nor
-         anywhere in the app. This strip reveals nothing: it narrows ONE grid,
-         in place, and the grid stays the same region whichever chip is on.
-         The buckets are not disjoint panels either -- "All" is a superset of the
-         other three, which is a filter, not a tab set.
-         So the fix is to stop claiming tabs rather than to invent panels for
-         them: `toggle` keeps each chip a real button, marks the active one with
-         `aria-pressed`, and leaves every chip its own tab stop, which is what a
-         reader expects of a filter row. The grid below is described by the
-         group's own name instead of by an `aria-controls` that would have to
-         point at a panel that is not one. -->
+    <!-- A filter, not tabs: it narrows one grid in place (`mode="toggle"`).
+         Each chip is also a link to the cast page in that role, so the row
+         works before hydration; hydrated, ChipGroup takes the click and the
+         section refetches in place. -->
     <ChipGroup
-      items={bloc.filters.map((option) => ({ value: option.value, label: option.label }))}
+      items={bloc.filters.map((option) => ({
+        value: option.value,
+        label: option.label,
+        href: bloc.filterHref(option.value),
+      }))}
       value={bloc.filter}
       onSelect={(value) => bloc.selectFilter(value)}
       variant="pill"
       mode="toggle"
+      activeMarker="current"
       ariaLabel="Filter characters by role"
     />
 
-    <!-- Character Grid -->
-    <div class="chars-grid">
-      {#each bloc.visible as entry, idx (entry.character.name || `char-${idx}`)}
-        {@const isExpanded = bloc.isExpanded(entry)}
-        {@const hasMultipleVAs = bloc.hasMultipleVoiceActors(entry)}
-        {@const primaryVA = bloc.primaryVoiceActor(entry)}
-
-        <div class="char-card" class:expanded={isExpanded}>
-          <!-- Main card content -->
-          <!-- Renders a real <button> when the card is expandable (native keyboard support),
-               otherwise a plain non-interactive <div> -->
-          <svelte:element
-            this={hasMultipleVAs ? 'button' : 'div'}
-            type={hasMultipleVAs ? 'button' : undefined}
-            role={hasMultipleVAs ? 'button' : undefined}
-            class="char-card-main"
-            aria-expanded={hasMultipleVAs ? isExpanded : undefined}
-            onclick={() => bloc.toggleExpanded(entry)}
-          >
-            <div class="char-portrait char-portrait-{idx % 8}">
-              <SafeImage
-                src={entry.character.id ?? ''}
-                path="characters"
-                alt={entry.character.name || ''}
-                className="char-portrait-img"
-              />
-            </div>
-            <div class="char-info">
-              <div class="char-name">{entry.character.name || 'Unknown'}</div>
-              <div class="char-role" class:main={bloc.isLeadRole(entry)}>
-                {entry.character.role || 'Character'}
-              </div>
-              {#if primaryVA}
-                <!--
-                  A link to the voice actor's page, except where the card is
-                  itself a <button> (the multiple-VA case) -- an <a> nested in a
-                  button is invalid and unreachable by keyboard. Those cards
-                  expand instead, and every name in the expanded list links.
-                -->
-                {#if hasMultipleVAs}
-                  <div class="char-va">
-                    {primaryVA.givenName} {primaryVA.familyName}
-                    {#if primaryVA.language}
-                      <span class="char-va-lang">({primaryVA.language})</span>
-                    {/if}
-                  </div>
-                {:else}
-                  <a class="char-va char-va-link" href={`/people/${primaryVA.slug || primaryVA.id}`}>
-                    {primaryVA.givenName} {primaryVA.familyName}
-                    {#if primaryVA.language}
-                      <span class="char-va-lang">({primaryVA.language})</span>
-                    {/if}
-                  </a>
-                {/if}
-              {/if}
-              {#if hasMultipleVAs}
-                <div class="char-va-more">
-                  +{(entry.staff?.length ?? 0) - 1} more VA{(entry.staff?.length ?? 0) - 1 > 1 ? 's' : ''}
-                  <svg class="expand-icon" class:rotated={isExpanded} width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <path d="M2.5 4L5 6.5L7.5 4"/>
-                  </svg>
-                </div>
-              {/if}
-            </div>
-          </svelte:element>
-
-          <!-- Expanded VA list -->
-          {#if isExpanded && entry.staff}
-            <div class="char-va-list">
-              {#each entry.staff as va, vaIdx}
-                <!-- The credited voice actor is the first one, so it is the
-                     one selected. Same pill as every other pill. -->
-                <Chip size="sm" href={`/people/${va.slug || va.id}`} selected={vaIdx === 0}>
-                  <span class="va-name">{va.givenName} {va.familyName}</span>
-                  {#if va.language}
-                    <span class="va-lang">{va.language}</span>
-                  {/if}
-                </Chip>
-              {/each}
-            </div>
-          {/if}
-        </div>
+    <div class="chars-grid" class:switching={bloc.isSwitching} aria-busy={bloc.isSwitching}>
+      {#each bloc.entries as entry, idx (entry.character.id ?? entry.character.name ?? idx)}
+        <CharacterCard {entry} index={idx} />
       {/each}
     </div>
 
@@ -160,25 +103,49 @@
         message="No characters found for this filter."
         action={{ label: 'Show all', onClick: () => bloc.selectFilter('all'), variant: 'ghost' }}
       />
+    {:else if bloc.hiddenCount > 0}
+      <!-- The rest of a long cast is its own page: server-rendered, paged,
+           and linkable, rather than a thousand cards laid out here. -->
+      <div class="chars-more">
+        <Button color="transparent" size="md" href={bloc.allHref}>
+          View all {bloc.total} characters
+        </Button>
+      </div>
     {/if}
   </div>
 {/if}
+</div>
 
 <style>
-  .chars-loading {
+  .chars-more {
     display: flex;
     justify-content: center;
-    padding: 32px 0;
+    margin-top: 20px;
   }
-  .chars-spinner {
-    width: 32px;
-    height: 32px;
-    border: 2px solid var(--weeb-border);
-    border-top-color: var(--weeb-accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
+
+  .chars-skeleton-filters {
+    display: flex;
+    gap: 8px;
   }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .chars-loading :global(.char-skeleton-portrait) {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+  }
+
+  .char-skeleton-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--weeb-border);
+    border-radius: var(--weeb-radius);
+    background: var(--weeb-bg-elevated);
+  }
+  .char-skeleton-lines {
+    flex: 1;
+    min-width: 0;
+  }
 
   .chars-root {
     display: flex;
@@ -188,174 +155,28 @@
 
   .chars-grid {
     display: grid;
+    /* An opened card grows on its own; its neighbours keep their height. */
+    align-items: start;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 12px;
   }
 
-  .char-card {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--weeb-border);
-    border-radius: var(--weeb-radius);
-    background: var(--weeb-bg-elevated);
-    transition: border-color 0.15s, background 0.15s;
-    overflow: hidden;
-  }
-  .char-card:hover {
-    border-color: var(--weeb-accent);
-    background: var(--weeb-surface);
+  .chars-grid.switching {
+    opacity: 0.55;
+    transition: opacity 0.15s;
   }
 
-  .char-card-main {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px;
-    cursor: default;
-    /* resets so the <button> variant renders identically to the <div> variant */
-    width: 100%;
+  /* Without a script the skeleton would wait forever; the noscript block
+     below hides it and offers the server-rendered cast page instead. */
+  .chars-noscript {
     margin: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    color: inherit;
-    text-align: left;
+    font-size: 14px;
+    color: var(--weeb-fg-secondary);
   }
-  .char-card-main:has(+ .char-va-list),
-  .char-card:not(.expanded) .char-card-main {
-    cursor: pointer;
-  }
-
-  .char-portrait {
-    width: 48px;
-    height: 48px;
-    border-radius: var(--weeb-radius);
-    flex-shrink: 0;
-    position: relative;
-    overflow: hidden;
-  }
-  :global(.char-portrait-img) {
-    width: 48px !important;
-    height: 48px !important;
-    object-fit: cover;
-    border-radius: var(--weeb-radius);
-  }
-  /* Eight grounds behind a missing portrait, so a wall of them is not one flat
-     grey. They were eight hardcoded oklch() pairs; they are now one gradient
-     tinted by a per-index step off the accent, which is the same variation
-     without eight literals the palette does not know about. */
-  .char-portrait[class*='char-portrait-'] {
-    background: linear-gradient(
-      135deg,
-      color-mix(in oklch, var(--weeb-accent) var(--portrait-tint, 14%), var(--weeb-surface)),
-      var(--weeb-bg-elevated)
-    );
-  }
-  .char-portrait-0 { --portrait-tint: 10%; }
-  .char-portrait-1 { --portrait-tint: 22%; }
-  .char-portrait-2 { --portrait-tint: 6%; }
-  .char-portrait-3 { --portrait-tint: 18%; }
-  .char-portrait-4 { --portrait-tint: 28%; }
-  .char-portrait-5 { --portrait-tint: 4%; }
-  .char-portrait-6 { --portrait-tint: 24%; }
-  .char-portrait-7 { --portrait-tint: 14%; }
-
-  .char-info {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .char-name {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--weeb-fg);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .char-role {
-    font-family: var(--weeb-font-mono);
-    font-size: 10px;
-    color: var(--weeb-violet);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    margin-top: 2px;
-  }
-  .char-role.main {
+  .chars-noscript a {
     color: var(--weeb-accent-text);
   }
 
-  .char-va {
-    font-size: 12px;
-    color: var(--weeb-fg-muted);
-    margin-top: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .char-va-lang {
-    font-size: 10px;
-    opacity: 0.7;
-  }
-
-  /* The voice actor's name is the one link on an otherwise inert card, so it
-     needs to look like one on hover without shouting at rest -- the character
-     is the subject here, the actor is the cross-reference. */
-  .char-va-link {
-    display: block;
-    text-decoration: none;
-    color: var(--weeb-fg-muted);
-    transition: color 0.15s;
-  }
-  .char-va-link:hover,
-  .char-va-link:focus-visible {
-    color: var(--weeb-accent-text);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-
-  .char-va-more {
-    font-size: 11px;
-    color: var(--weeb-accent-text);
-    margin-top: 3px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    cursor: pointer;
-  }
-  .expand-icon {
-    transition: transform 0.2s;
-  }
-  .expand-icon.rotated {
-    transform: rotate(180deg);
-  }
-
-  /* Expanded VA list */
-  .char-va-list {
-    border-top: 1px solid var(--weeb-border);
-    padding: 10px 14px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    background: color-mix(in oklch, var(--weeb-bg) 60%, var(--weeb-surface));
-  }
-
-  /* Shape, hover and selected state all come from Chip. What is left is the
-     two-part label inside it. */
-  .va-name {
-    font-weight: 500;
-  }
-  .va-lang {
-    font-family: var(--weeb-font-mono);
-    font-size: 9px;
-    color: var(--weeb-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  /* Responsive */
   @media (max-width: 1200px) {
     .chars-grid {
       grid-template-columns: repeat(3, 1fr);
@@ -365,24 +186,6 @@
     .chars-grid {
       grid-template-columns: repeat(2, 1fr);
       gap: 8px;
-    }
-    .char-card-main {
-      padding: 10px;
-      gap: 10px;
-    }
-    .char-portrait {
-      width: 40px;
-      height: 40px;
-    }
-    :global(.char-portrait-img) {
-      width: 40px !important;
-      height: 40px !important;
-    }
-    .char-name {
-      font-size: 12px;
-    }
-    .char-va {
-      font-size: 11px;
     }
   }
   @media (max-width: 480px) {

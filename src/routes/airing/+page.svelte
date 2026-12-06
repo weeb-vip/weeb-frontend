@@ -22,9 +22,15 @@
    */
   let {
     data,
-    bloc = new CurrentlyAiringPageBloc({ source: () => ({ ssrData: data.ssrData ?? null }) }),
+    bloc = new CurrentlyAiringPageBloc({
+      source: () => ({ ssrData: data.ssrData ?? null, fullSchedule: data.fullSchedule ?? null })
+    }),
   }: {
-    data: { ssrData?: { currentlyAiring?: AiringShow[] | null } | null };
+    data: {
+      ssrData?: { currentlyAiring?: AiringShow[] | null } | null;
+      /** The full two-month window, streamed in after the first screen. */
+      fullSchedule?: Promise<{ currentlyAiring?: AiringShow[] | null } | null> | null;
+    };
     bloc?: CurrentlyAiringPageBloc;
   } = $props();
 

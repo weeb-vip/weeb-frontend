@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest';
+import { describe, it, test, expect } from 'vitest';
 import {
   CHARACTERS,
   EPISODES,
@@ -23,6 +23,14 @@ import {
   tabBarTop,
   trackingInput,
   watchedNumbersFrom,
+  formatRuntime,
+  formatTotalTime,
+  heroFacts,
+  heroLinks,
+  progressStatus,
+  progressView,
+  runtimeMinutes,
+  startStats,
 } from './ShowContent.rules';
 
 /** A settled query that answered with a record. */
@@ -312,5 +320,135 @@ describe('record shapes', () => {
 
   test('no id means no candidates, rather than a URL for nothing', () => {
     expect(heroImageSources(null, () => 'x')).toEqual([]);
+  });
+});
+
+describe('the title hero', () => {
+  describe('runtimeMinutes', () => {
+    it('reads the per-episode prose', () => {
+      expect(runtimeMinutes('24 min. per ep.')).toBe(24);
+      expect(runtimeMinutes('47 min.')).toBe(47);
+    });
+
+    it('counts the hours -- a film is not one minute long', () => {
+      expect(runtimeMinutes('1 hr. 44 min.')).toBe(104);
+      expect(runtimeMinutes('2 hr.')).toBe(120);
+    });
+
+    it('is null for nothing to read', () => {
+      expect(runtimeMinutes(null)).toBeNull();
+      expect(runtimeMinutes('Unknown')).toBeNull();
+    });
+  });
+
+  it('formats a runtime and a total the way a person says them', () => {
+    expect(formatRuntime(24)).toBe('24m');
+    expect(formatRuntime(104)).toBe('1h 44m');
+    expect(formatRuntime(120)).toBe('2h');
+    expect(formatTotalTime(45)).toBe('~45m');
+    expect(formatTotalTime(28 * 24)).toBe('~11h');
+  });
+
+  describe('heroFacts', () => {
+    it('lists format, year, length, status and studio', () => {
+      const anime = { type: 'TV', startDate: '2023-09-29', episodeCount: 28, endDate: '2024-03-22' };
+      expect(heroFacts(anime, 'Madhouse')).toEqual(['TV', '2023', '28 ep', 'Finished', 'Madhouse']);
+    });
+
+    it('leaves out what it does not know, and the count of a one-episode title', () => {
+      expect(heroFacts({ episodeCount: 1 }, null)).toEqual(['Airing']);
+      expect(heroFacts(null, 'Madhouse')).toEqual([]);
+    });
+
+    it('says how long it takes when the runtime is known', () => {
+      const anime = { type: 'TV', episodeCount: 28, duration: '24 min. per ep.', endDate: '2024-03-22' };
+      expect(heroFacts(anime, null)).toEqual(['TV', '28 ep × 24m', '~11h total', 'Finished']);
+    });
+
+    it('gives a film its runtime, not "1 ep"', () => {
+      expect(heroFacts({ type: 'Movie', episodeCount: 1, duration: '1 hr. 44 min.', endDate: '2020-01-01' }, null)).toEqual([
+        'Movie',
+        '1h 44m',
+        'Finished',
+      ]);
+    });
+  });
+
+  describe('progressStatus', () => {
+    it('moves a planned, paused or dropped show to Watching once an episode is logged', () => {
+      for (const status of ['PLANTOWATCH', 'ONHOLD', 'DROPPED']) {
+        expect(progressStatus(status, 1, 12)).toBe('WATCHING');
+      }
+    });
+
+    it('finishes the show on its last episode, from any status', () => {
+      expect(progressStatus('WATCHING', 12, 12)).toBe('COMPLETED');
+      expect(progressStatus('PLANTOWATCH', 12, 12)).toBe('COMPLETED');
+    });
+
+    it('leaves the status alone otherwise, and never finishes a show of unknown length', () => {
+      expect(progressStatus('WATCHING', 5, 12)).toBe('WATCHING');
+      expect(progressStatus('PLANTOWATCH', 0, 12)).toBe('PLANTOWATCH');
+      expect(progressStatus('WATCHING', 500, null)).toBe('WATCHING');
+      expect(progressStatus('COMPLETED', 3, 12)).toBe('COMPLETED');
+      expect(progressStatus(null, 3, 12)).toBeNull();
+    });
+  });
+
+  describe('progressView', () => {
+    const view = (over: Partial<Parameters<typeof progressView>[0]>) =>
+      progressView({ tracked: true, watched: 0, total: 12, nextAiring: null, ...over });
+
+    it('offers nothing to someone not tracking the show', () => {
+      expect(view({ tracked: false, watched: 4 })).toBe('none');
+    });
+
+    it('starts at the first episode, logs the next one in the middle, and is done at the end', () => {
+      expect(view({ watched: 0 })).toBe('start');
+      expect(view({ watched: 4 })).toBe('log');
+      expect(view({ watched: 12 })).toBe('done');
+    });
+
+    it('is caught up when the next episode to watch has not aired yet', () => {
+      expect(view({ watched: 10, total: 24, nextAiring: 11 })).toBe('caught-up');
+      expect(view({ watched: 8, total: 24, nextAiring: 11 })).toBe('log');
+    });
+
+    it('keeps logging a show of unknown length', () => {
+      expect(view({ watched: 300, total: null })).toBe('log');
+    });
+  });
+
+  describe('heroLinks', () => {
+    it('points at the source work, named for what it is', () => {
+      const anime = { sourceWork: { urlSlug: 'frieren', type: 'LIGHT_NOVEL' } };
+      expect(heroLinks(anime)).toEqual([{ label: 'Based on the light novel →', href: '/manga/frieren' }]);
+    });
+
+    it('is empty for an original, or a source without a page', () => {
+      expect(heroLinks({})).toEqual([]);
+      expect(heroLinks({ sourceWork: { type: 'MANGA' } })).toEqual([]);
+    });
+  });
+
+  describe('startStats', () => {
+    it('gives a series its episodes, runtime and time to finish', () => {
+      expect(startStats({ episodeCount: 28, duration: '24 min. per ep.' })).toEqual([
+        { value: '28', label: 'episodes' },
+        { value: '24m', label: 'each' },
+        { value: '~11h', label: 'to finish' },
+      ]);
+    });
+
+    it('gives a film its runtime only', () => {
+      expect(startStats({ episodeCount: 1, duration: '1 hr. 44 min.' })).toEqual([
+        { value: '1h 44m', label: 'runtime' },
+      ]);
+    });
+
+    it('shows what it has when the runtime is unknown', () => {
+      expect(startStats({ episodeCount: 12 })).toEqual([{ value: '12', label: 'episodes' }]);
+      expect(startStats({})).toEqual([]);
+    });
   });
 });

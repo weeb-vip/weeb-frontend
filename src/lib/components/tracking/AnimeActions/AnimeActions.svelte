@@ -66,7 +66,7 @@
     className={className}
   >
     {#if !isIconOnly && showLabel}
-      {variant === 'hero' ? 'Add to List' : 'Add to list'}
+      {variant === 'hero' || variant === 'primary' ? 'Add to List' : 'Add to list'}
     {/if}
   </Button>
 {/if}

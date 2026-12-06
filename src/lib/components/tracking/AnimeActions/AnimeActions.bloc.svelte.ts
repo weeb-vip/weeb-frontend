@@ -4,8 +4,12 @@ import { loggedInStore, loginModalStore } from '$lib/stores/auth';
 import { getAnimeTitle, preferencesStore, type TitleLanguage } from '$lib/stores/preferences';
 import type { ButtonColor, ButtonSize } from '$lib/components/primitives/Button';
 
-/** How the add/track control is drawn: the four call-site shapes it takes. */
-export type AnimeActionsVariant = 'default' | 'icon-only' | 'hero' | 'compact';
+/**
+ * How the add/track control is drawn: the call-site shapes it takes. `hero` is
+ * the ghost button on the homepage banner; `primary` is the filled one a title
+ * page leads with.
+ */
+export type AnimeActionsVariant = 'default' | 'icon-only' | 'hero' | 'primary' | 'compact';
 
 /** What this component actually calls on a TanStack mutation store's value. */
 export interface MutationValue {
@@ -168,7 +172,7 @@ export class AnimeActionsBloc {
 export function buttonSizeFor(variant: AnimeActionsVariant): ButtonSize {
   if (variant === 'icon-only') return 'icon';
   if (variant === 'compact') return 'sm';
-  if (variant === 'hero') return 'hero';
+  if (variant === 'hero' || variant === 'primary') return 'hero';
   return 'md';
 }
 

@@ -1,7 +1,7 @@
 import { initializeQueryClient } from '$lib/services/query-client';
 import { STATUS_LABELS, STATUS_OPTIONS } from '$lib/utils/status';
 
-export type AnimeStatusDropdownVariant = 'default' | 'compact' | 'hero' | 'icon-only';
+export type AnimeStatusDropdownVariant = 'default' | 'compact' | 'hero' | 'primary' | 'icon-only';
 
 export interface AnimeStatusDropdownEntry {
   id: string;
@@ -20,7 +20,22 @@ export interface AnimeStatusDropdownInputs {
   readonly onStatusChange?: (detail: { animeId: string; status: string }) => void;
   /** The caller asked for this entry to leave their list. */
   readonly onDelete?: (detail: { animeId: string }) => void;
+  /**
+   * The statuses the menu offers, in order. Defaults to the watching ones; a
+   * manga page passes the reading ones so both pages share one control.
+   */
+  readonly options?: readonly StatusDropdownOption[];
 }
+
+export interface StatusDropdownOption {
+  value: string;
+  label: string;
+}
+
+/** The anime list's statuses, in menu order. */
+export const WATCH_STATUS_OPTIONS: readonly StatusDropdownOption[] = STATUS_OPTIONS.map(
+  (value) => ({ value, label: STATUS_LABELS[value] })
+);
 
 /**
  * Warming the query client is the one side effect this component has ever had
@@ -65,17 +80,24 @@ export class AnimeStatusDropdownBloc {
     return this.#isMenuOpen;
   }
 
+  get #options(): readonly StatusDropdownOption[] {
+    return this.#inputs.options ?? WATCH_STATUS_OPTIONS;
+  }
+
   get statusOptions(): readonly string[] {
-    return STATUS_OPTIONS;
+    return this.#options.map((option) => option.value);
   }
 
   labelFor(status: string): string {
-    return STATUS_LABELS[status];
+    return this.#options.find((option) => option.value === status)?.label ?? status;
   }
 
-  /** The status the trigger displays. Unset entries read as plan-to-watch. */
+  /**
+   * The status the trigger displays. An unset entry reads as the plan-to
+   * status -- the last option in either list, which is where "Add to List" puts it.
+   */
   get currentStatus(): string {
-    return this.#inputs.entry.status ?? 'PLANTOWATCH';
+    return this.#inputs.entry.status ?? this.statusOptions[this.statusOptions.length - 1];
   }
 
   get currentLabel(): string {
@@ -111,6 +133,7 @@ export class AnimeStatusDropdownBloc {
       case 'compact':
         return 'asd-btn asd-btn--compact';
       case 'hero':
+      case 'primary':
         return 'asd-btn asd-btn--hero';
       case 'icon-only':
         return 'asd-btn asd-btn--icon';

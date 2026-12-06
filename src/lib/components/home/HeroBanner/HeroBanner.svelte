@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { titlePieceStyle, titleTransitionNames } from '$lib/utils/view-transition-names';
+  import SafeImage from '$lib/components/primitives/SafeImage';
+  import TitleSummary from '$lib/components/show/TitleSummary';
+  import { GetImageFromAnime } from '$lib/services/utils';
   import AnimeActions from '$lib/components/tracking/AnimeActions';
   import Button from '$lib/components/primitives/Button';
   import KeyArtStage from '$lib/components/show/KeyArtStage';
@@ -24,6 +28,8 @@
     bloc?: HeroBannerBloc;
   } = $props();
 
+  const names = $derived(titleTransitionNames(anime?.id));
+
   const ownBloc = new HeroBannerBloc({
     get anime() {
       return anime;
@@ -36,6 +42,7 @@
     }
   });
   const bloc = $derived(injected ?? ownBloc);
+
 
   // Config, the WebP probe and the phone breakpoint. All three were onMounts;
   // the media listener is the one with a teardown, and it now has one.
@@ -66,102 +73,197 @@
   underNav={false}
   clip={false}
   stage={false}
+  transitionName={names?.art}
   onChosen={() => bloc.imageChosen()}
 >
-  <!-- Content -->
-  <div class="hero-content weeb-panel">
-    {#if bloc.hasSchedule && bloc.liveNow}
-      <div class="hero-badge hero-badge--progress" style="--progress-factor: {bloc.progress !== undefined ? bloc.progress : 0};">
-        <span class="badge-track"></span>
-        <span class="badge-label"><span class="dot"></span> Currently Airing</span>
-        {#if bloc.badgeCountdown}
-          <span class="badge-countdown">{bloc.badgeCountdown}</span>
-        {/if}
-      </div>
-    {:else if bloc.hasSchedule && !bloc.liveNow && !bloc.airedAlready}
-      <div class="hero-badge">
-        <span class="badge-label"><span class="dot"></span> {bloc.upcomingLabel}</span>
-        {#if bloc.showUpcomingCountdown}
-          <span class="badge-countdown">{bloc.badgeCountdown}</span>
-        {/if}
-      </div>
-    {:else if bloc.hasSchedule && bloc.airedAlready}
-      <div class="hero-badge" style="background: var(--weeb-green);">
-        <span class="badge-label"><span class="dot" style="background: white;"></span> Recently Aired</span>
-      </div>
-    {/if}
-
-    <!-- h2, not h1: this is one rotating featured item, so as an h1 the homepage's
-         primary heading changed with whatever the carousel happened to show. The
-         page-level h1 lives in HomepageSSR. -->
-    <h2 class="t-{bloc.titleTier}">{bloc.title}</h2>
-
-    {#if bloc.description}
-      <p class="hero-desc">{bloc.description}</p>
-    {/if}
-
-    <div class="hero-meta">
-      {#if bloc.episodeNumber}
-        <span>Episode {bloc.episodeNumber}</span>
-      {/if}
-      {#if bloc.timing}
-        <span class="air-time"
-          >Airs {bloc.timing.localTime}{#if bloc.timing.localZone}&nbsp;<span class="air-time-zone"
-            >{bloc.timing.localZone}</span
-          >{/if}</span
-        >
-        {#if bloc.timing.broadcastSlot}
-          <button
-            type="button"
-            class="tz-toggle"
-            aria-expanded={bloc.showJstPopover}
-            aria-controls="hero-broadcast-slot"
-            onclick={() => bloc.toggleJstPopover()}>Broadcast time</button
-          >
-        {/if}
-      {:else if bloc.anime.broadcast}
-        <span class="air-time">{bloc.anime.broadcast}</span>
-      {/if}
-      {#if bloc.showJstPopover && bloc.timing?.broadcastSlot}
-        <p class="tz-popover" id="hero-broadcast-slot">
-          Broadcast slot: {bloc.timing.broadcastSlot}. Times above are in your local timezone.
-        </p>
-      {/if}
-    </div>
-
-    <div class="hero-platforms">
-      <StreamingPlatforms platforms={bloc.anime.streamingPlatforms} />
-    </div>
-
-    <div class="hero-actions">
-      <Button size="hero" href={animeHref(bloc.anime)}>View Details</Button>
-      <AnimeActions
-        anime={bloc.anime}
-        variant="hero"
+  <!-- The panel is the title page's hero in small: cover, badge, title, score
+       and genres, a short synopsis, the action and Watch on. Each piece the
+       title page also shows is named by the show's id, so following View
+       Details moves it to its place there rather than redrawing the page. -->
+  <!-- Named with the title page's invisible frame around the same content
+       (TitleHero's .th-frame), so it is a layer both pages have: drawn above
+       the art and below the moving pieces, morphing around them. A layer only
+       this page had would be drawn above everything and hide them. -->
+  <div class="hero-content weeb-panel" style={titlePieceStyle(names, 'panel')}>
+    <a class="hero-cover" href={animeHref(bloc.anime)} tabindex="-1" aria-hidden="true" style={titlePieceStyle(names, 'cover')}>
+      <SafeImage
+        src={GetImageFromAnime(bloc.anime)}
+        alt=""
+        className="hero-cover-img"
+        fallbackSrc="/assets/not found.jpg"
+        cdnWidth={300}
       />
-    </div>
+    </a>
 
-    <!-- Nowhere on the homepage did it say what an account is for, so "Add to
-         List" read as a wall rather than an offer. One line, only while signed
-         out, and only once auth has resolved so it does not flash at returning
-         visitors. Claims nothing the product does not already do. -->
-    {#if bloc.showSignUpLine}
-      <p class="hero-value">Free account &mdash; track every episode and get notified the moment one airs.</p>
-    {/if}
+    <TitleSummary
+      {names}
+      headingLevel={2}
+      headingClass="t-{bloc.titleTier}"
+      badge={bloc.hasSchedule ? badge : undefined}
+      title={bloc.title}
+      score={bloc.anime?.rating}
+      rank={bloc.anime?.ranking}
+      extra={bloc.episodeNumber || bloc.timing || bloc.anime?.broadcast ? schedule : undefined}
+      genres={bloc.anime?.tags}
+      genreLimit={3}
+      synopsis={bloc.description || null}
+      {action}
+      {secondary}
+      {platforms}
+    />
+
+    <div class="hero-foot">
+      <!-- Nowhere on the homepage did it say what an account is for, so "Add to
+           List" read as a wall rather than an offer. One line, only while signed
+           out, and only once auth has resolved so it does not flash at returning
+           visitors. Claims nothing the product does not already do. -->
+      {#if bloc.showSignUpLine}
+        <p class="hero-value">Free account &mdash; track every episode and get notified the moment one airs.</p>
+      {/if}
+    </div>
   </div>
 </KeyArtStage>
+
+{#snippet badge()}
+  <!-- h2's eyebrow: the airing state, where the title page says "Season 1". -->
+  {#if bloc.liveNow}
+    <div class="hero-badge hero-badge--progress" style="--progress-factor: {bloc.progress !== undefined ? bloc.progress : 0};">
+      <span class="badge-track"></span>
+      <span class="badge-label"><span class="dot"></span> Currently Airing</span>
+      {#if bloc.badgeCountdown}
+        <span class="badge-countdown">{bloc.badgeCountdown}</span>
+      {/if}
+    </div>
+  {:else if !bloc.airedAlready}
+    <div class="hero-badge">
+      <span class="badge-label"><span class="dot"></span> {bloc.upcomingLabel}</span>
+      {#if bloc.showUpcomingCountdown}
+        <span class="badge-countdown">{bloc.badgeCountdown}</span>
+      {/if}
+    </div>
+  {:else}
+    <div class="hero-badge" style="background: var(--weeb-green);">
+      <span class="badge-label"><span class="dot" style="background: white;"></span> Recently Aired</span>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet schedule()}
+  <div class="hero-meta">
+    {#if bloc.episodeNumber}
+      <span>Episode {bloc.episodeNumber}</span>
+    {/if}
+    {#if bloc.timing}
+      <span class="air-time"
+        >Airs {bloc.timing.localTime}{#if bloc.timing.localZone}&nbsp;<span class="air-time-zone"
+          >{bloc.timing.localZone}</span
+        >{/if}</span
+      >
+      {#if bloc.timing.broadcastSlot}
+        <button
+          type="button"
+          class="tz-toggle"
+          aria-expanded={bloc.showJstPopover}
+          aria-controls="hero-broadcast-slot"
+          onclick={() => bloc.toggleJstPopover()}>Broadcast time</button
+        >
+      {/if}
+    {:else if bloc.anime.broadcast}
+      <span class="air-time">{bloc.anime.broadcast}</span>
+    {/if}
+    {#if bloc.showJstPopover && bloc.timing?.broadcastSlot}
+      <p class="tz-popover" id="hero-broadcast-slot">
+        Broadcast slot: {bloc.timing.broadcastSlot}. Times above are in your local timezone.
+      </p>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet action()}
+  <AnimeActions anime={bloc.anime} variant="primary" />
+{/snippet}
+
+{#snippet secondary()}
+  <!-- Preload on hover or touch: the title page's data is usually in before
+       the click lands, so the transition starts straight away. -->
+  <span data-sveltekit-preload-data="hover">
+    <Button size="hero" color="transparent" href={animeHref(bloc.anime)}>View Details</Button>
+  </span>
+{/snippet}
+
+{#snippet platforms()}
+  <StreamingPlatforms platforms={bloc.anime.streamingPlatforms} inline />
+{/snippet}
 
 <style>
   /* Ground, blur, border, radius and shadow are `.weeb-panel` -- the same
      elevated panel the show page's identity panel is, drawn once in
      design-tokens.css. What is left here is where this one sits and how much
      room it takes. */
+  /* Cover | name over pitch: the title page's grid, in a panel. Bottom-aligned
+     like the title page, with spare height above the name, so every piece sits
+     where it will sit there and a page transition only moves it. */
   .hero-content {
     position: relative;
     z-index: 3;
     margin: 0 0 calc(32px + var(--hero-fade, 0px)) 32px;
     padding: 20px;
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-areas:
+      'cover name'
+      'cover pitch'
+      '.     foot';
+    grid-template-rows: 1fr auto auto;
+    column-gap: 28px;
+    row-gap: 14px;
+    align-items: end;
   }
+  .hero-content > :global(.th-name) {
+    grid-area: name;
+  }
+  .hero-content > :global(.th-pitch) {
+    grid-area: pitch;
+  }
+  .hero-foot {
+    grid-area: foot;
+  }
+  .hero-foot:empty {
+    display: none;
+  }
+  .hero-cover {
+    grid-area: cover;
+    align-self: end;
+    display: block;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    border-radius: var(--weeb-radius);
+    overflow: hidden;
+    background: var(--weeb-surface);
+    box-shadow: var(--weeb-shadow-card);
+  }
+  .hero-cover :global(.hero-cover-img),
+  .hero-cover :global(.hero-cover-img img) {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+  /* The homepage is the short version of the title page: the native title
+     and the facts line are left to the title page, and the synopsis is two
+     lines, so the text runs about the cover's height instead of towering over
+     it. Those pieces rise in on the title page instead of moving. */
+  .hero-content :global(.th-synopsis-text) {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .hero-content :global(.th-badge) {
+    margin-bottom: 8px;
+  }
+  /* A long title has already spent the panel's height: one size down. */
+  .hero-content :global(.th-title.t-mid) { font-size: clamp(26px, 3vw, 38px); }
+  .hero-content :global(.th-title.t-long) { font-size: clamp(24px, 2.6vw, 30px); }
+
   .hero-badge {
     position: relative;
     display: inline-flex;
@@ -225,42 +327,6 @@
     font-size: 12px;
     letter-spacing: 0.02em;
   }
-  .hero-content h2 {
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    /* 1.1 per the Display spec; at 44px the extra 0.05 cost a visible band of
-       height on the three-line titles this catalogue is full of. */
-    line-height: 1.1;
-    margin: 0 0 12px;
-    color: var(--weeb-fg);
-    /* Show titles run long and arbitrary. Balancing stops the last line
-       collapsing to a single orphaned word. */
-    text-wrap: balance;
-  }
-  .hero-content h2.t-short { font-size: clamp(28px, 4vw, 44px); }
-  .hero-content h2.t-mid   { font-size: clamp(26px, 3.2vw, 36px); }
-  .hero-content h2.t-long  { font-size: clamp(24px, 2.6vw, 30px); }
-
-  /* A long title has already spent the panel's vertical budget; the synopsis
-     gives a line back so the panel does not grow twice over. */
-  .hero-content h2.t-long ~ .hero-desc {
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-  .hero-desc {
-    display: none;
-    /* Body scale per DESIGN.md; 15px read as a second headline next to the
-       title rather than supporting text. */
-    font-size: 14px;
-    line-height: 1.6;
-    color: var(--weeb-fg-secondary);
-    max-width: 60ch;
-    margin: 0 0 16px;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
   .hero-meta {
     display: flex;
     align-items: center;
@@ -320,17 +386,10 @@
        is the one line asking for the account. */
     color: var(--weeb-fg-secondary);
   }
-  .hero-actions {
-    display: flex;
-    gap: 10px;
-    margin-top: 20px;
-    align-items: center;
-  }
   @media (min-width: 1025px) {
-    .hero-desc { display: -webkit-box; }
     /* Keeps the text column clear of the rail. Desktop only: below this width
        the rail is a tray under the panel, and the subtraction would go negative. */
-    .hero-content { max-width: min(560px, calc(100vw - 470px)); }
+    .hero-content { max-width: min(860px, calc(100vw - 470px)); }
   }
 
   @media (max-width: 1024px) {
@@ -342,13 +401,33 @@
          grows it along the main axis; align-self would only stretch height. */
       flex: 1 1 auto;
     }
+    /* As before: below desktop the room goes to the schedule, not the synopsis. */
+    .hero-content :global(.th-synopsis) {
+      display: none;
+    }
   }
 
   @media (max-width: 768px) {
     /* Streaming platforms are still on the show page; here the room goes to the
        schedule, which is what the visitor came for. */
     /* The shorter nav scrim at this width is the stage's `scrimTopMobile`. */
-    .hero-platforms { display: none; }
+    .hero-content :global(.th-platforms) { display: none; }
+  }
+
+  /* Phone: the cover beside the title, everything else under both -- the
+     title page's phone arrangement. */
+  @media (max-width: 768px) {
+    /* The title page's phone arrangement: cover beside the name. */
+    .hero-content {
+      grid-template-columns: 104px minmax(0, 1fr);
+      grid-template-areas:
+        'cover name'
+        'pitch pitch'
+        'foot  foot';
+      grid-template-rows: auto auto auto;
+      column-gap: 14px;
+      row-gap: 12px;
+    }
   }
 
   @media (max-width: 480px) {

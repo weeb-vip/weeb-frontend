@@ -59,6 +59,28 @@ const realProgress: WorkProgressPort = {
   save: (input) => upsertWork().mutationFn({ input }),
 };
 
+/**
+ * The status reading implies, the reading twin of the anime page's rule:
+ * reading a chapter of something you planned, paused or dropped means you are
+ * reading it; reaching the last chapter means you finished it. A step back,
+ * or a work of unknown length, leaves the status the reader chose alone.
+ */
+export function readingStatus(status: string | null | undefined, read: number, total: number | null): string | null {
+  if (!status) return status ?? null;
+  if (total && read >= total && status !== WorkStatus.Completed) return WorkStatus.Completed;
+  if (read > 0 && (status === WorkStatus.Plantoread || status === WorkStatus.Onhold || status === WorkStatus.Dropped)) {
+    return WorkStatus.Reading;
+  }
+  return status;
+}
+
+/** A write: the new count, and anything else on the row that changes with it. */
+interface ProgressWrite {
+  chapters: number;
+  status?: string;
+  score?: number;
+}
+
 const realNotify: NotifyPort = { error: (message) => toast.error(message) };
 
 /**
@@ -73,7 +95,7 @@ const realNotify: NotifyPort = { error: (message) => toast.error(message) };
 export class ChapterProgressBloc {
   readonly #work: WorkProgressAccessor;
   readonly #notify: NotifyPort;
-  readonly #save: MutationView<number>;
+  readonly #save: MutationView<ProgressWrite>;
 
   #choice = $state<{ against: number; value: number } | null>(null);
 
@@ -92,16 +114,16 @@ export class ChapterProgressBloc {
     this.#save = fromStore(
       createMutation(
         {
-          mutationFn: async (next: number) => {
+          mutationFn: async (write: ProgressWrite) => {
             const { workId, userWork } = this.#work();
             return progress.save({
               workID: workId,
               // Carry the rest of the row, or a chapters-only write would blank
               // the status and score the reader already set.
-              status: (userWork?.status ?? undefined) as WorkStatus | undefined,
-              score: userWork?.score ?? undefined,
+              status: (write.status ?? userWork?.status ?? undefined) as WorkStatus | undefined,
+              score: write.score ?? userWork?.score ?? undefined,
               volumes: userWork?.volumes ?? undefined,
-              chapters: next,
+              chapters: write.chapters,
             });
           },
           onSuccess: async () => {
@@ -165,8 +187,47 @@ export class ChapterProgressBloc {
     if (max != null) value = Math.min(value, max);
     if (value === this.read) return;
 
+    // Decide the status against the count before this step: once the choice
+    // is recorded, `read` already reports the new value.
+    const status = value > this.read ? readingStatus(this.status, value, this.max) : null;
     this.#choice = { against: this.serverRead, value };
-    this.#save.current.mutate(value);
+    this.#save.current.mutate({ chapters: value, ...(status && status !== this.status ? { status } : {}) });
+  }
+
+  /** The reader's status on this work, or null when it is not on their shelf. */
+  get status(): string | null {
+    return this.#work().userWork?.status ?? null;
+  }
+
+  get tracked(): boolean {
+    return Boolean(this.status);
+  }
+
+  /** The chapter the hero's button logs: the one after the count. */
+  get next(): number {
+    return this.read + 1;
+  }
+
+  /** Which of the hero's progress states the reader is in. */
+  get view(): 'none' | 'start' | 'log' | 'done' {
+    if (!this.tracked) return 'none';
+    if (this.atEnd) return 'done';
+    return this.read === 0 ? 'start' : 'log';
+  }
+
+  get score(): number | '' {
+    return this.#work().userWork?.score || '';
+  }
+
+  /** The hero's one button: one more chapter read. */
+  logNext(): void {
+    if (!this.tracked || this.busy) return;
+    this.step(1);
+  }
+
+  setScore(raw: string): void {
+    if (!this.tracked || raw === '') return;
+    this.#save.current.mutate({ chapters: this.read, score: Number(raw) });
   }
 
   step(delta: number): void {

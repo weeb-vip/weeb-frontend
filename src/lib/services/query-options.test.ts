@@ -182,9 +182,9 @@ describe('query keys', () => {
     ],
     ['readChapters', () => queryOptions.readChapters('work-1'), ['read-chapters', 'work-1']],
     [
-      'getCharactersAndStaffByAnimeID',
-      () => queryOptions.getCharactersAndStaffByAnimeID('anime-1'),
-      ['charactersAndStaff', 'anime-1']
+      'getCharacterPage',
+      () => queryOptions.getCharacterPage('anime-1'),
+      ['characterPage', 'anime-1', 'ALL', 1, 24]
     ]
   ];
 
@@ -448,23 +448,20 @@ describe('queryFn requests', () => {
     expect(sentBody().variables).toEqual({ workID: 'work-1' });
   });
 
-  it('getCharactersAndStaffByAnimeID unwraps the lowercase field name', async () => {
-    fetchMock.mockResolvedValue(
-      gqlOk({ charactersAndStaffByAnimeId: [{ id: 'c1' }] })
-    );
+  it('getCharacterPage asks for one page in one role and unwraps the page', async () => {
+    const page = { total: 30, page: 2, perPage: 24, characters: [{ character: { id: 'c1' } }] };
+    fetchMock.mockResolvedValue(gqlOk({ characterPageByAnimeId: page }));
 
     await expect(
-      queryOptions.getCharactersAndStaffByAnimeID('anime-1').queryFn()
-    ).resolves.toEqual([{ id: 'c1' }]);
-    expect(sentBody().variables).toEqual({ animeId: 'anime-1' });
+      queryOptions.getCharacterPage('anime-1', 'MAIN', 2).queryFn()
+    ).resolves.toEqual(page);
+    expect(sentBody().variables).toEqual({ animeId: 'anime-1', role: 'MAIN', page: 2, perPage: 24 });
   });
 
-  it('propagates a null field rather than inventing a default', async () => {
-    fetchMock.mockResolvedValue(gqlOk({ charactersAndStaffByAnimeId: null }));
-
-    await expect(
-      queryOptions.getCharactersAndStaffByAnimeID('anime-1').queryFn()
-    ).resolves.toBeNull();
+  it('varies the cast key by role and page, so filters never share an entry', () => {
+    const key = (role: any, page: number) => queryOptions.getCharacterPage('a', role, page).queryKey;
+    expect(key('ALL', 1)).not.toEqual(key('MAIN', 1));
+    expect(key('ALL', 1)).not.toEqual(key('ALL', 2));
   });
 });
 

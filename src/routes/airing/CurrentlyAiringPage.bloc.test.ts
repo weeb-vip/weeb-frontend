@@ -191,6 +191,51 @@ describe('query state', () => {
     expect(bloc.entries).toHaveLength(1);
   });
 
+  it('opens on the first screen, then takes the streamed full window without a fetch', async () => {
+    const airing = recordingAiring(async () => ({ currentlyAiring: [] }));
+    let release!: (value: { currentlyAiring: AiringShow[] }) => void;
+    const fullSchedule = new Promise<{ currentlyAiring: AiringShow[] }>((resolve) => (release = resolve));
+    const bloc = makeBloc({
+      source: () => ({
+        ssrData: { currentlyAiring: [show('week', [{ episodeNumber: 1, airTime: LATE_NIGHT_JST }])] },
+        fullSchedule,
+      }),
+      airing: airing.port,
+      queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    });
+
+    // The week is on screen straight away.
+    expect(bloc.entries.map((e) => e.airingInfo.id)).toEqual(['week']);
+
+    release({
+      currentlyAiring: [
+        show('week', [{ episodeNumber: 1, airTime: LATE_NIGHT_JST }]),
+        show('next-month', [{ episodeNumber: 2, airTime: LATE_NIGHT_JST }]),
+      ],
+    });
+    // TanStack delivers the new data on its notify tick, not synchronously.
+    await vi.waitFor(() =>
+      expect(bloc.entries.map((e) => e.airingInfo.id).sort()).toEqual(['next-month', 'week'])
+    );
+
+    // The full window replaced it in the same query -- no second request.
+    expect(airing.fetched).toEqual([]);
+  });
+
+  it('keeps the first screen when the streamed full window comes back empty', async () => {
+    const bloc = makeBloc({
+      source: () => ({
+        ssrData: { currentlyAiring: [show('week', [{ episodeNumber: 1, airTime: LATE_NIGHT_JST }])] },
+        fullSchedule: Promise.resolve(null),
+      }),
+      queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(bloc.entries.map((e) => e.airingInfo.id)).toEqual(['week']);
+  });
+
   it('takes the SSR payload over waiting for the query', async () => {
     const airing = recordingAiring(async () => ({ currentlyAiring: [show('later', [])] }));
     const bloc = loaded([show('ssr', [{ episodeNumber: 1, airTime: LATE_NIGHT_JST }])], {

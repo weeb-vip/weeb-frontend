@@ -98,6 +98,11 @@
      * div, which would have to re-declare the stage's own geometry.
      */
     class: className = '',
+    /**
+     * A `view-transition-name` for the artwork, so a page transition can morph
+     * it into the same show's art on the next page. Omit for no morph.
+     */
+    transitionName = undefined,
     /** Fires once SafeImage has settled on a candidate -- failures included. */
     onChosen = undefined,
     /** What sits on the stage. Slotted content from a call site arrives here. */
@@ -122,6 +127,7 @@
     stage?: boolean;
     ariaLabel?: string;
     class?: string;
+    transitionName?: string;
     onChosen?: (detail: ChosenDetail) => void;
     children?: Snippet;
   } = $props();
@@ -162,7 +168,12 @@
   style="min-height: calc({minHeight} + var(--art-fade)); {vars}"
 >
   {#if artSources.length > 0}
-    <div class="key-art__bg" style="opacity: {bgOpacity};">
+    <div
+      class="key-art__bg"
+      style="opacity: {bgOpacity};{transitionName
+        ? ` view-transition-name: ${transitionName}; view-transition-class: title-art;`
+        : ''}"
+    >
       <SafeImage
         sources={artSources}
         alt=""

@@ -427,7 +427,7 @@
     --_ac-surface: var(--weeb-surface, oklch(22% 0.02 275));
     --_ac-surface-hover: var(--weeb-surface-hover, oklch(26% 0.022 275));
     --_ac-fg: var(--weeb-fg, var(--weeb-fg));
-    --_ac-fg-secondary: var(--weeb-fg-secondary, oklch(70% 0.01 270));
+    --_ac-fg-secondary: var(--weeb-fg-secondary, oklch(78% 0.01 270));
     --_ac-fg-muted: var(--weeb-fg-muted, var(--weeb-fg-muted));
     --_ac-border: var(--weeb-border, oklch(28% 0.015 275));
     --_ac-accent: var(--weeb-accent, var(--weeb-accent));

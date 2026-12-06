@@ -44,7 +44,10 @@
   <!-- Frosted glass, not a solid panel: DESIGN.md's saturate() boost carries the
        key art's colour through, so the rail belongs to whatever banner is behind
        it instead of punching a grey hole in it. -->
-  <aside class="rail weeb-panel" aria-label="Airing next">
+  <!-- Its own entrance in a page transition (view-transitions.css): coming
+       back from a title page it rises in, rather than popping in with the
+       page's quick crossfade. -->
+  <aside class="rail weeb-panel" aria-label="Airing next" style="view-transition-name: hero-rail; view-transition-class: title-enter;">
     <div class="rail-head">
       <h2 class="rail-title">Airing Next</h2>
       <a class="rail-all" href="/airing">Full schedule &rarr;</a>

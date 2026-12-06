@@ -69,7 +69,6 @@ function showPage() {
     source: () => ({
       animeId: 'abc',
       ssrAnimeData: { anime: { id: 'abc', episodes: [{ episodeNumber: 1 }] } },
-      ssrCharactersData: null,
       ssrError: null
     }),
     details: ((id: string) => ({ queryKey: ['details', id], queryFn: async () => ({}) })) as any,

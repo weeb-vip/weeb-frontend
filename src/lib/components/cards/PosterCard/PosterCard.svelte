@@ -76,9 +76,12 @@
   const POSTER_SIZES = '(max-width: 767px) 31vw, (min-width: 1800px) 260px, (min-width: 1400px) 240px, 220px';
 </script>
 
+<!-- Preloads the title page on hover or touch, so the page is usually ready
+     by the time the click lands. -->
 <a
   class="poster-card"
   href={href || animeHref({ id, slug })}
+  data-sveltekit-preload-data="hover"
   onclick={() => track(id, title)}
 >
   <div class="poster">

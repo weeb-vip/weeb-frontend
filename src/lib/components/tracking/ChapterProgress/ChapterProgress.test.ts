@@ -114,6 +114,67 @@ describe('ChapterProgressBloc', () => {
     });
   });
 
+  describe('the hero control', () => {
+    it('offers nothing off the shelf, chapter 1 at the start, the next one after', () => {
+      expect(makeBloc({ work: server({ status: null, chapters: 0 }, 10).accessor }).view).toBe('none');
+      expect(makeBloc({ work: server({ status: WorkStatus.Plantoread, chapters: 0 }, 10).accessor }).view).toBe('start');
+      const reading = makeBloc({ work: server({ status: WorkStatus.Reading, chapters: 4 }, 10).accessor });
+      expect(reading.view).toBe('log');
+      expect(reading.next).toBe(5);
+      expect(makeBloc({ work: server({ status: WorkStatus.Reading, chapters: 10 }, 10).accessor }).view).toBe('done');
+    });
+
+    it('moves a planned work to Reading on its first chapter', async () => {
+      const save = vi.fn(async () => undefined);
+      const bloc = makeBloc({ work: server({ status: WorkStatus.Plantoread, chapters: 0 }, 10).accessor, progress: { save } });
+
+      bloc.logNext();
+      await settle();
+
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ chapters: 1, status: WorkStatus.Reading }));
+    });
+
+    it('finishes the work on its last chapter', async () => {
+      const save = vi.fn(async () => undefined);
+      const bloc = makeBloc({ work: server({ status: WorkStatus.Reading, chapters: 9 }, 10).accessor, progress: { save } });
+
+      bloc.logNext();
+      await settle();
+
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ chapters: 10, status: WorkStatus.Completed }));
+    });
+
+    it('leaves the status alone on a step back', async () => {
+      const save = vi.fn(async () => undefined);
+      const bloc = makeBloc({ work: server({ status: WorkStatus.Onhold, chapters: 5 }, 10).accessor, progress: { save } });
+
+      bloc.step(-1);
+      await settle();
+
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ chapters: 4, status: WorkStatus.Onhold }));
+    });
+
+    it('scores without moving the count', async () => {
+      const save = vi.fn(async () => undefined);
+      const bloc = makeBloc({ work: server({ status: WorkStatus.Reading, chapters: 5 }, 10).accessor, progress: { save } });
+
+      bloc.setScore('9');
+      await settle();
+
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ chapters: 5, score: 9 }));
+    });
+
+    it('does nothing for a work not on the shelf', () => {
+      const save = vi.fn(async () => undefined);
+      const bloc = makeBloc({ work: server({ status: null, chapters: 0 }, 10).accessor, progress: { save } });
+
+      bloc.logNext();
+      bloc.setScore('7');
+
+      expect(save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('setting the count', () => {
     it('answers immediately, before the write lands', () => {
       const save = vi.fn(() => new Promise<void>(() => {}));

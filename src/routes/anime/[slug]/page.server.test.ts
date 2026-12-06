@@ -38,7 +38,7 @@ vi.mock('$lib/server/ssr-graphql', async (importOriginal) => {
 });
 
 const { load } = await import('./+page.server');
-const { getAnimeDetailsByID, getAnimeDetailsBySlug, queryCharactersAndStaffByAnimeID } =
+const { getAnimeDetailsByID, getAnimeDetailsBySlug, queryCharacterPageByAnimeID } =
   await import('$lib/services/api/graphql/queries');
 
 /** A v4 uuid in the slot, i.e. the legacy id form of this URL. */
@@ -304,58 +304,22 @@ describe('a genuine 404 versus a gateway blip', () => {
       animeTitle: 'Anime Details',
       animeDescription: 'View anime details, episodes, and information',
       animeImage: '/assets/og-image.jpg',
-      animeSchemaSource: null,
-      ssrCharactersData: null
+      animeSchemaSource: null
     });
   });
 });
 
-describe('characters are supporting detail', () => {
-  it('is not asked for at all when no record resolved', async () => {
-    request.mockResolvedValueOnce({ animeBySlug: null });
-
-    await expect(run('nope')).rejects.toMatchObject({ status: 404 });
-    expect(request).toHaveBeenCalledTimes(1);
-  });
-
-  it('is keyed by the record id, not by the slug in the URL', async () => {
-    request
-      .mockResolvedValueOnce({ animeBySlug: anime({ id: 'real-id' }) })
-      .mockResolvedValueOnce({ charactersAndStaffByAnimeId: [] });
-
-    await run('frieren');
-
-    expect(request.mock.calls[1][0]).toBe(queryCharactersAndStaffByAnimeID);
-    expect(request.mock.calls[1][1]).toEqual({ animeId: 'real-id' });
-  });
-
-  it('comes back on the payload when it resolved', async () => {
-    const characters = { charactersAndStaffByAnimeId: [{ character: { id: 'c1' } }] };
-    request.mockResolvedValueOnce({ animeBySlug: anime() }).mockResolvedValueOnce(characters);
-
-    expect((await run('frieren')).ssrCharactersData).toEqual(characters);
-  });
-
-  it('does not take the page down when it fails', async () => {
-    request
-      .mockResolvedValueOnce({ animeBySlug: anime() })
-      .mockRejectedValueOnce(new Error('characters service down'));
+describe('the cast', () => {
+  it('is not fetched with the page -- the section loads it when scrolled near', async () => {
+    request.mockResolvedValueOnce({ animeBySlug: anime() });
 
     const result = await run('frieren');
 
-    expect(result.ssrCharactersData).toBeNull();
-    expect(result.ssrError).toBeNull();
-    expect(result.animeTitle).toBe('Frieren');
-    expect(result.ssrAnimeData).toEqual({ anime: anime() });
-  });
-
-  it('does not 404 when the characters query reported a not-found', async () => {
-    // The anime exists; only its cast is missing.
-    request
-      .mockResolvedValueOnce({ animeBySlug: anime() })
-      .mockRejectedValueOnce(notFoundError());
-
-    await expect(run('frieren')).resolves.toMatchObject({ ssrCharactersData: null });
+    // One request: the anime. The cast would be the heaviest thing the page
+    // asked for, and it is below the fold.
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.some((c) => c[0] === queryCharacterPageByAnimeID)).toBe(false);
+    expect(result).not.toHaveProperty('ssrCharactersData');
   });
 });
 

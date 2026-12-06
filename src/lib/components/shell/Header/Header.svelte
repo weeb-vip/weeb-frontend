@@ -100,6 +100,9 @@
     position: sticky;
     top: 0;
     z-index: 100;
+    /* Its own layer in a page transition, held still: the bar is the same on
+       both pages and should not fade out and back in. */
+    view-transition-name: site-header;
     display: flex;
     align-items: center;
     gap: 16px;

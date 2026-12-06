@@ -4,7 +4,7 @@ import { createQueryClient } from '$lib/services/query-client';
 import {
   CharactersWithStaffBloc,
   type CharacterEntry,
-  type CharactersQueryPort,
+  type CharacterPagePort,
 } from './CharactersWithStaff.bloc.svelte';
 
 function entry(
@@ -35,27 +35,39 @@ const CAST: CharacterEntry[] = [
   entry('Kraft', 'Minor', [{ givenName: 'Kenjiro', familyName: 'Tsuda', language: 'Japanese' }]),
 ];
 
+type Result = 'ok' | 'long' | 'empty' | 'never' | 'fail' | 'no-minor';
+
 /**
- * The cast source, stubbed. Each story gets its own query client as well, so a
- * story that is meant to be loading is not served the previous story's cache.
+ * A page of the cast, stubbed, filtered the way anime-api filters. Each story
+ * gets its own query client as well, so a story that is meant to be loading is
+ * not served the previous story's cache.
  */
-function stubCharacters(result: 'ok' | 'empty' | 'never' | 'fail'): CharactersQueryPort {
-  return (animeId) => ({
-    queryKey: ['charactersAndStaff', animeId, result],
+function stubPage(result: Result): CharacterPagePort {
+  return (animeId, role) => ({
+    queryKey: ['characterPage', animeId, role, result],
     queryFn: async () => {
-      if (result === 'never') return new Promise<CharacterEntry[]>(() => {});
+      if (result === 'never') return new Promise<never>(() => {});
       if (result === 'fail') throw new Error('anime-api returned 503');
-      return result === 'empty' ? [] : CAST;
+      const cast = result === 'empty' ? [] : result === 'no-minor' ? CAST.filter((e) => e.character.role !== 'Minor') : CAST;
+      const inRole = role === 'ALL' ? cast : cast.filter((e) => e.character.role?.toUpperCase() === role);
+      return {
+        total: result === 'long' && role === 'ALL' ? 1313 : inRole.length,
+        page: 1,
+        perPage: 24,
+        characters: inRole,
+      };
     },
   });
 }
 
-function bloc(result: 'ok' | 'empty' | 'never' | 'fail') {
-  return new CharactersWithStaffBloc({
-    source: () => ({ animeId: `anime-${result}`, ssrCharactersData: null }),
-    characters: stubCharacters(result),
+function bloc(result: Result) {
+  const b = new CharactersWithStaffBloc({
+    source: () => ({ animeId: `anime-${result}`, castHref: '/anime/frieren/characters' }),
+    characters: stubPage(result),
     queryClient: createQueryClient(),
   });
+  b.request();
+  return b;
 }
 
 const meta = {
@@ -67,77 +79,32 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The whole cast, importance first, with the role filters above it. */
+/** The first page of the cast, importance first, with the role filters above it. */
 export const Populated: Story = {
-  args: {
-    animeId: 'anime-ok',
-    bloc: bloc('ok'),
-  },
+  args: { animeId: 'anime-ok', castHref: '/anime/frieren/characters', bloc: bloc('ok') },
 };
 
-/**
- * The page loader already had the cast, so no query runs at all -- the path the
- * show page actually takes.
- */
-export const FromServerData: Story = {
-  args: {
-    animeId: 'anime-ssr',
-    ssrCharactersData: { charactersAndStaffByAnimeId: CAST },
-    bloc: new CharactersWithStaffBloc({
-      source: () => ({
-        animeId: 'anime-ssr',
-        ssrCharactersData: { charactersAndStaffByAnimeId: CAST },
-      }),
-      characters: stubCharacters('never'),
-      queryClient: createQueryClient(),
-    }),
-  },
+/** A long-running series: the first page here, "View all" to the cast page. */
+export const LongCast: Story = {
+  args: { animeId: 'anime-long', castHref: '/anime/one-piece/characters', bloc: bloc('long') },
 };
 
-/** Waiting on the query: the spinner, and nothing that could be mistaken for an answer. */
+/** Waiting on the query: the skeleton, and nothing that could be mistaken for an answer. */
 export const Loading: Story = {
-  args: {
-    animeId: 'anime-never',
-    bloc: bloc('never'),
-  },
+  args: { animeId: 'anime-never', castHref: '/anime/frieren/characters', bloc: bloc('never') },
 };
 
-/**
- * The fetch failed. A banner with a retry, rather than an empty state claiming
- * this show has no cast.
- */
+/** The fetch failed. A banner with a retry, not an empty state claiming there is no cast. */
 export const FetchFailed: Story = {
-  args: {
-    animeId: 'anime-fail',
-    bloc: bloc('fail'),
-  },
+  args: { animeId: 'anime-fail', castHref: '/anime/frieren/characters', bloc: bloc('fail') },
 };
 
 /** The query answered with nothing -- genuinely no character data for this show. */
 export const NoCast: Story = {
-  args: {
-    animeId: 'anime-empty',
-    bloc: bloc('empty'),
-  },
+  args: { animeId: 'anime-empty', castHref: '/anime/frieren/characters', bloc: bloc('empty') },
 };
 
-/**
- * A cast with no minor roles at all: choosing "Minor" leaves the grid empty and
- * offers the way back out of the filter.
- */
+/** No minor roles at all: choosing "Minor" leaves the grid empty and offers the way back. */
 export const FilteredToNothing: Story = {
-  args: {
-    animeId: 'anime-leads',
-    bloc: (() => {
-      const leads = CAST.filter((e) => e.character.role !== 'Minor');
-      return new CharactersWithStaffBloc({
-        source: () => ({
-          animeId: 'anime-leads',
-          ssrCharactersData: { charactersAndStaffByAnimeId: leads },
-        }),
-        characters: stubCharacters('never'),
-        queryClient: createQueryClient(),
-      });
-    })(),
-  },
+  args: { animeId: 'anime-no-minor', castHref: '/anime/frieren/characters', bloc: bloc('no-minor') },
 };

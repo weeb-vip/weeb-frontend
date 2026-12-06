@@ -5,7 +5,6 @@ import type { PageServerLoad } from './$types';
 import {
   getAnimeDetailsByID,
   getAnimeDetailsBySlug,
-  queryCharactersAndStaffByAnimeID
 } from '$lib/services/api/graphql/queries';
 import { createSSRGraphQLClient, cookieHeaderFrom, isNotFoundError } from '$lib/server/ssr-graphql';
 import { animeFactsDescription, isThinAnime, metaDescription, realSynopsis } from '$lib/meta';
@@ -26,7 +25,6 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
   let animeDescription = 'View anime details, episodes, and information';
   let animeImage = '/assets/og-image.jpg';
   let animeData: any = null;
-  let charactersData: any = null;
   // Not named `error`: that would shadow SvelteKit's error() helper imported above.
   let loadError: string | null = null;
   let error404 = false;
@@ -71,11 +69,11 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
     if (animeData?.anime) {
       const anime = animeData.anime;
       animeId = anime.id;
-      charactersData = await client
-        .request(queryCharactersAndStaffByAnimeID, { animeId: anime.id })
-        // Characters are supporting detail; losing them must not take the page
-        // down when the main record loaded fine.
-        .catch(() => null);
+      // The cast is not fetched here at all. It is below the fold, and on a
+      // long-running series it is the heaviest thing this page could ask for
+      // (One Piece: 1,300+ entries, seconds of API time, a megabyte of data
+      // that competed with the hero's images). The Characters section fetches
+      // it in the browser when it comes near the viewport.
 
       animeTitle = anime.titleEn || anime.titleJp || 'Anime Details';
       // metaDescription rather than a raw substring: synopses are multi-paragraph, so
@@ -166,7 +164,6 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
         }
       : null,
     ssrAnimeData: animeData,
-    ssrCharactersData: charactersData,
     ssrError: loadError
   };
 };

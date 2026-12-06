@@ -8,15 +8,14 @@
    * `bg-black/50 backdrop-blur` card floating over a 600px hero, a red status
    * pill, a left sidebar of "Titles / Production / Information" rows and a
    * tabbed panel of episode rows. None of that has existed since the page
-   * became ShowHero + ShowQuickInfo + a stack of ShowSections, so the loading
+   * became a hero over a stack of ShowSections, so the loading
    * state was a picture of a different page -- and the shape jumped the moment
    * the real one painted. It also ran an `animate-shimmer` keyframe with a
    * `via-white/40` sweep that nothing else in the app uses.
    *
    * This is the current stack, drawn from `Skeleton` like every other
-   * placeholder: full-bleed hero with the identity panel bottom-left, the
-   * quick-info bar overlapping its foot, the sticky section nav, then the
-   * section column. `PosterCardSkeleton` is the model -- correct shape,
+   * placeholder: TitleHero's band, cover, name, pitch and context card, the
+   * sticky section nav, then the section column. `PosterCardSkeleton` is the model -- correct shape,
    * composed from the one primitive.
    *
    * Presentational -- no bloc.
@@ -32,41 +31,39 @@
 </script>
 
 <div class="skeleton-root" aria-busy="true" aria-label="Loading show">
-  <!-- Hero: the artwork ground, its scrim, and the identity panel on it. -->
+  <!-- Hero: TitleHero's shape -- the band of art behind the top, the cover,
+       the name, the pitch with its action, and the context card. -->
   <div class="skeleton-hero">
     <div class="skeleton-hero-art"></div>
-    <div class="skeleton-hero-scrim"></div>
-    <div class="skeleton-hero-stage">
-      <div class="skeleton-panel weeb-panel">
-        <div class="skeleton-identity">
-          <Skeleton className="skeleton-poster bg-weeb-surface-hover" radius="md" />
-          <div class="skeleton-identity-text">
-            <Skeleton className="h-8 w-3/4 bg-weeb-surface-hover" radius="sm" />
-            <Skeleton className="h-4 w-1/2 mt-3 bg-weeb-surface-hover" radius="sm" />
-            <Skeleton className="h-3 w-24 mt-3 bg-weeb-surface-hover" radius="sm" />
-          </div>
-        </div>
-        <div class="skeleton-panel-body">
-          <Skeleton className="h-3 w-full bg-weeb-surface-hover" radius="sm" />
-          <Skeleton className="h-3 w-full bg-weeb-surface-hover" radius="sm" />
-          <Skeleton className="h-3 w-2/3 bg-weeb-surface-hover" radius="sm" />
-        </div>
+    <div class="skeleton-hero-grid">
+      <Skeleton className="skeleton-poster bg-weeb-surface-hover" radius="lg" />
+      <div class="skeleton-name">
+        <Skeleton className="h-3 w-24 bg-weeb-surface-hover" radius="sm" />
+        <Skeleton className="h-10 w-3/4 mt-3 bg-weeb-surface-hover" radius="sm" />
+        <Skeleton className="h-4 w-1/3 mt-3 bg-weeb-surface-hover" radius="sm" />
       </div>
-    </div>
-  </div>
-
-  <!-- Quick info: the chip row and the tracking controls, overlapping the hero. -->
-  <div class="skeleton-quick-info">
-    <div class="skeleton-quick-info-inner">
-      <div class="skeleton-chips">
-        {#each ['w-16', 'w-20', 'w-14', 'w-24', 'w-16'] as width}
-          <Skeleton className="h-8 {width} bg-weeb-surface-hover" radius="full" />
-        {/each}
+      <div class="skeleton-pitch">
+        <div class="skeleton-chips">
+          {#each ['w-14', 'w-12', 'w-40'] as width}
+            <Skeleton className="h-7 {width} bg-weeb-surface-hover" radius="full" />
+          {/each}
+        </div>
+        <div class="skeleton-chips">
+          {#each ['w-16', 'w-20', 'w-20', 'w-24'] as width}
+            <Skeleton className="h-7 {width} bg-weeb-surface-hover" radius="full" />
+          {/each}
+        </div>
+        <div class="skeleton-stack">
+          <Skeleton className="h-3.5 w-full bg-weeb-surface-hover" radius="sm" />
+          <Skeleton className="h-3.5 w-full bg-weeb-surface-hover" radius="sm" />
+          <Skeleton className="h-3.5 w-2/3 bg-weeb-surface-hover" radius="sm" />
+        </div>
+        <Skeleton className="skeleton-action bg-weeb-surface-hover" radius="md" />
       </div>
-      <div class="skeleton-controls">
-        <Skeleton className="h-8 w-28 bg-weeb-surface-hover" radius="md" />
-        <Skeleton className="h-8 w-16 bg-weeb-surface-hover" radius="md" />
-        <Skeleton className="h-8 w-24 bg-weeb-surface-hover" radius="md" />
+      <div class="skeleton-card weeb-panel">
+        <Skeleton className="h-3 w-24 bg-weeb-surface-hover" radius="sm" />
+        <Skeleton className="h-7 w-3/4 bg-weeb-surface-hover" radius="sm" />
+        <Skeleton className="h-11 w-full bg-weeb-surface-hover" radius="md" />
       </div>
     </div>
   </div>
@@ -135,106 +132,64 @@
   }
 
   /* The hero is full-bleed and runs under the nav, exactly as ShowHero does. */
+  /* Mirrors TitleHero: the same band, padding and grid, so nothing moves
+     when the real page paints. */
   .skeleton-hero {
-    --hero-fade: 100px;
     position: relative;
-    min-height: calc(100svh + var(--hero-fade));
-    display: flex;
-    align-items: flex-end;
-    overflow: hidden;
-    margin-top: calc(-1 * var(--weeb-nav-height));
-    background: var(--weeb-bg-elevated);
+    margin-top: calc(-1 * var(--weeb-nav-height, 60px));
+    padding: calc(var(--weeb-nav-height, 60px) + 160px) var(--weeb-section-px, 32px) 32px;
   }
-  /* Stands in for the key art. Elevated rather than surface, so the panel
-     glass over it -- which is surface at 90% -- still reads as a panel. */
+  /* The art band ends just under the title block, as in TitleHero. */
   .skeleton-hero-art {
     position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      160deg,
-      var(--weeb-surface) 0%,
-      var(--weeb-bg-elevated) 55%,
-      var(--weeb-bg) 100%
-    );
+    inset: 0 0 auto 0;
+    height: calc(var(--weeb-nav-height, 60px) + 300px);
+    background: linear-gradient(to bottom, var(--weeb-bg-elevated) 85%, var(--weeb-bg));
   }
-  /* Deliberately NOT `.weeb-scrim-fade`, and not KeyArtStage. This is a plain
-     two-stop ramp, not the stage's eight-stop smoothstep, and there is no nav
-     scrim above it at all -- so adopting either would repaint the loading state
-     rather than de-duplicate it, and the whole job of this file is to reserve
-     the space the real page takes without moving when it arrives. Standing the
-     skeleton on the stage proper would also change the box: the stage pads its
-     foot by 24px against this 32px, and steps its side padding at 768px against
-     this 1024px. The scrims and the box are left; only the panel glass, which
-     is identical, is shared. */
-  .skeleton-hero-scrim {
-    position: absolute;
-    inset: auto 0 0 0;
-    height: var(--hero-fade);
-    z-index: 2;
-    background: linear-gradient(to bottom, transparent 0%, var(--weeb-bg) 100%);
-  }
-  .skeleton-hero-stage {
+  .skeleton-hero-grid {
     position: relative;
-    z-index: 3;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr) 340px;
+    grid-template-areas:
+      'cover name  card'
+      'cover pitch card';
+    grid-template-rows: 1fr auto;
+    column-gap: 36px;
+    row-gap: 14px;
+    align-items: end;
+  }
+  .skeleton-hero-grid :global(.skeleton-poster) {
+    grid-area: cover;
     width: 100%;
-    padding: 0 32px calc(32px + var(--hero-fade)) 32px;
+    aspect-ratio: 220 / 312;
   }
-
-  /* The identity panel: panel glass, not a black card floating mid-page. The
-     glass is `.weeb-panel`, the same surface the real ShowIdentityPanel loads
-     into -- a placeholder that reserved a DIFFERENT surface would repaint on
-     load. Only the width it may grow to and its padding are the skeleton's. */
-  .skeleton-panel {
-    max-width: min(560px, calc(100vw - 460px));
-    padding: 20px;
-  }
-  .skeleton-identity {
-    display: flex;
-    gap: 20px;
-  }
-  .skeleton-identity-text {
-    flex: 1;
-    min-width: 0;
-    padding-top: 4px;
-  }
-  .skeleton-panel :global(.skeleton-poster) {
-    flex: 0 0 auto;
-    width: 150px;
-    aspect-ratio: 2 / 3;
-  }
-  .skeleton-panel-body {
+  .skeleton-name {
+    grid-area: name;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-top: 20px;
   }
-
-  .skeleton-quick-info {
-    width: 100%;
-    padding: 0 var(--weeb-section-px);
-    position: relative;
-    z-index: 2;
-    margin-top: -16px;
-  }
-  .skeleton-quick-info-inner {
+  .skeleton-pitch {
+    grid-area: pitch;
     display: flex;
-    align-items: center;
-    gap: 24px;
-    padding: 12px 20px;
-    background: var(--weeb-bg-elevated);
-    border: 1px solid var(--weeb-border);
-    border-radius: var(--weeb-radius-lg);
+    flex-direction: column;
+    gap: 14px;
+    max-width: 680px;
   }
-  .skeleton-chips,
-  .skeleton-controls {
+  .skeleton-pitch :global(.skeleton-action) {
+    width: 150px;
+    height: 44px;
+  }
+  .skeleton-card {
+    grid-area: card;
     display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
   }
   .skeleton-chips {
-    flex: 0 1 auto;
-    overflow: hidden;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .skeleton-nav {
@@ -298,28 +253,36 @@
     gap: 12px;
   }
 
-  @media (max-width: 1024px) {
-    .skeleton-hero-stage {
-      padding: 0 12px calc(16px + var(--hero-fade)) 12px;
-    }
-    .skeleton-panel {
-      max-width: none;
-      padding: 14px;
-    }
-    .skeleton-panel :global(.skeleton-poster) {
-      width: clamp(96px, 12vw, 148px);
+  @media (max-width: 1100px) {
+    .skeleton-hero-grid {
+      grid-template-columns: 200px minmax(0, 1fr);
+      grid-template-areas:
+        'cover name'
+        'cover pitch'
+        'card  card';
+      column-gap: 28px;
     }
   }
 
   @media (max-width: 768px) {
     .skeleton-hero {
-      --hero-fade: 70px;
+      padding: calc(var(--weeb-nav-height, 56px) + 88px) 16px 24px;
     }
-    .skeleton-quick-info-inner {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 10px;
-      padding: 12px 14px;
+    .skeleton-hero-grid {
+      grid-template-columns: 104px minmax(0, 1fr);
+      grid-template-areas:
+        'cover name'
+        'pitch pitch'
+        'card  card';
+      grid-template-rows: auto auto auto;
+      column-gap: 14px;
+      row-gap: 12px;
+    }
+    .skeleton-pitch :global(.skeleton-action) {
+      width: 100%;
+    }
+    .skeleton-card {
+      padding: 14px;
     }
     .skeleton-grid {
       grid-template-columns: 1fr;
