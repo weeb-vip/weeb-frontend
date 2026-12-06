@@ -17,11 +17,14 @@ import { waitForShowPage } from './helpers';
   it, and a z-index comparison alone would not notice a stacking context that
   made the number meaningless.
 
-  The toast is a real one, raised the way a reader raises it -- setting a status
-  on a work while signed out. Manufacturing one is not optional here: the toast
-  region is only in the DOM while a toast is showing, so a test that assumed it
-  was always there would pass or fail on whether an unrelated airing
-  notification happened to be up at the time.
+  The dialog is a real one, opened the way a reader opens it on a work page:
+  "Add to List" while signed out. The toast cannot be: since the work page's
+  status control became "Add to List", a signed-out reader is sent to the
+  login dialog before any write can fail, so no toast is raised on the way.
+  So the test mounts a toast element into sonner's own notifications region,
+  carrying the toaster's real class and attributes. It is dressed and layered
+  by the app's actual CSS -- the `!important` z-index, the region's stacking
+  context -- which is what this pins; only the trigger is synthetic.
 */
 
 const SEED_SLUGS = ['hellsing', 'berserk', 'detective-conan-the-movie-the-last-wizard-of-the-century'];
@@ -32,22 +35,6 @@ async function firstResolvingSlug(page: Page): Promise<string | null> {
     if (res.status() === 200) return slug;
   }
   return null;
-}
-
-/**
- * Open the login dialog from the header.
- *
- * Retried: the header is server-rendered, so its buttons are clickable well
- * before the handlers behind them are wired up, and under a full parallel run
- * the first click lands in that gap and does nothing at all.
- */
-async function openLoginDialog(page: Page) {
-  const dialog = page.locator('.weeb-modal-card');
-  await expect(async () => {
-    await page.locator('nav').getByRole('link', { name: 'Login', exact: true }).click();
-    await expect(dialog).toBeVisible({ timeout: 5000 });
-  }).toPass({ timeout: 40000 });
-  return dialog;
 }
 
 /** The stacking level of an element, or null when it has none of its own. */
@@ -70,23 +57,38 @@ test.describe('Overlay layering', () => {
     await page.goto(`/manga/${slug}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await waitForShowPage(page);
 
-    // Setting a status while signed out is refused, and says so in a toast.
-    const trigger = page.locator('.wv-select-trigger').first();
-    await expect(trigger).toBeVisible({ timeout: 20000 });
-    const menu = page.locator('.wv-select-menu');
+    // Signed out, "Add to List" asks the reader to log in, in a dialog.
+    const add = page.locator('.th-action').getByRole('button', { name: 'Add to List' });
+    await expect(add).toBeVisible({ timeout: 20000 });
+    const dialog = page.locator('.weeb-modal-card');
     await expect(async () => {
-      await trigger.click();
-      await expect(menu).toBeVisible({ timeout: 2000 });
+      await add.click();
+      await expect(dialog).toBeVisible({ timeout: 5000 });
     }).toPass({ timeout: 30000 });
-    await menu.getByRole('option', { name: 'Reading', exact: true }).click();
 
+    // A toast in sonner's region, as sonner draws one.
+    await page.evaluate(() => {
+      const region = document.querySelector('section[aria-label^="Notifications"]') ?? document.body;
+      const list = document.createElement('ol');
+      list.className = 'toaster-container';
+      for (const [k, v] of Object.entries({
+        'data-sonner-toaster': 'true', 'data-theme': 'light', 'data-y-position': 'top',
+        'data-x-position': 'right', dir: 'ltr', tabindex: '-1',
+      })) list.setAttribute(k, v);
+      list.style.cssText = '--front-toast-height: 56px; --width: 356px; --gap: 14px; --offset-top: 24px; --offset-right: 24px;';
+      const item = document.createElement('li');
+      for (const [k, v] of Object.entries({
+        'data-sonner-toast': '', 'data-styled': 'true', 'data-mounted': 'true', 'data-visible': 'true',
+        'data-front': 'true', 'data-index': '0', 'data-type': 'error', 'data-y-position': 'top',
+        'data-x-position': 'right', 'data-expanded': 'false',
+      })) item.setAttribute(k, v);
+      item.style.cssText = '--index: 0; --toasts-before: 0; --z-index: 1; --offset: 0px; --initial-height: 56px;';
+      item.textContent = 'Log in to keep track of what you are reading';
+      list.appendChild(item);
+      region.appendChild(list);
+    });
     const toast = page.locator('[data-sonner-toast]').filter({ hasText: /Log in to keep track/i });
-    await expect(toast).toBeVisible({ timeout: 20000 });
-
-    // Now put a dialog up underneath it. This is the ordinary next thing to do:
-    // the toast has just told the reader to log in.
-    await openLoginDialog(page);
-    await expect(toast, 'the toast must outlive opening the dialog').toBeVisible();
+    await expect(toast).toBeVisible({ timeout: 5000 });
 
     // THE assertion: whatever is painted at the middle of the toast is part of
     // the toast, not the dialog's backdrop covering it over.
