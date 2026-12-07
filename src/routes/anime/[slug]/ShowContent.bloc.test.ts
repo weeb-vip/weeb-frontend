@@ -52,7 +52,6 @@ function livePayload(initial: Partial<SourcePayload> = {}) {
       {
         animeId: 'abc',
         ssrAnimeData: null,
-        ssrCharactersData: null,
         ssrError: null,
         ...initial,
       },
@@ -271,20 +270,17 @@ describe('which record the page renders', () => {
   });
 
   it('reads the payload live, so a later prop still decides the record', () => {
-    const payload = livePayload({ ssrCharactersData: 'first' });
+    const payload = livePayload({});
     const { bloc } = build({ source: payload.source, detailsFn: () => new Promise(() => {}) });
 
     expect(bloc.status).toBe('loading');
-    expect(bloc.ssrCharactersData).toBe('first');
 
     payload.set({
       ssrAnimeData: { anime: { id: 'abc', titleEn: 'Arrived late' } },
-      ssrCharactersData: 'second',
     });
 
     expect(bloc.status).toBe('ready');
     expect(bloc.title).toBe('Arrived late');
-    expect(bloc.ssrCharactersData).toBe('second');
   });
 });
 
@@ -807,19 +803,34 @@ describe('the news feature flag', () => {
     expect(isEnabled).toHaveBeenCalledTimes(before);
   });
 
-  it('turns the news section on as soon as the flag resolves', () => {
+  it('lists the stories before the flag answers, and keeps them once it says on', () => {
+    // The flag is client-only: the server render, and a visitor without a
+    // script, never hear from it. Unknown has to mean shown -- it used to
+    // render "No news yet" under a News tab counting the stories.
     vi.useFakeTimers();
     const client = inertClient();
     seedDetails(client, { id: 'abc', news: [{ title: 'a' }] });
     const isEnabled = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     const { bloc } = build({ client, flags: { isEnabled }, flagPollMs: 10, flagMaxTries: 25 });
 
-    expect(bloc.news).toEqual([]);
+    expect(bloc.news).toHaveLength(1);
     bloc.init();
     vi.advanceTimersByTime(10);
 
     expect(bloc.news).toHaveLength(1);
     expect(bloc.showsNews).toBe(true);
+  });
+
+  it('hides the stories once the flag has resolved as off', () => {
+    vi.useFakeTimers();
+    const client = inertClient();
+    seedDetails(client, { id: 'abc', news: [{ title: 'a' }] });
+    const { bloc } = build({ client, flags: { isEnabled: () => false }, flagPollMs: 10, flagMaxTries: 2 });
+
+    bloc.init();
+    vi.advanceTimersByTime(50);
+
+    expect(bloc.news).toEqual([]);
   });
 });
 
@@ -962,6 +973,90 @@ describe('markEpisode', () => {
     bloc.markEpisode({ episodeNumber: 2, watched: false });
 
     await vi.waitFor(() => expect(tracking.markEpisode).toHaveBeenCalledWith('abc', 2, false));
+  });
+});
+
+describe('progress in the hero', () => {
+  const tracked = (status: string, episodes: number, over: object = {}) => ({
+    id: 'abc',
+    episodeCount: 12,
+    userAnime: { id: 'u1', status, episodes },
+    ...over,
+  });
+
+  it('is absent for a show not on the list, and starts at episode 1 for one that is', () => {
+    const client = inertClient();
+    seedDetails(client, { id: 'abc', episodeCount: 12 });
+    expect(build({ client }).bloc.progressView).toBe('none');
+
+    const planned = inertClient();
+    seedDetails(planned, tracked('PLANTOWATCH', 0));
+    const { bloc } = build({ client: planned });
+    expect(bloc.progressView).toBe('start');
+    expect(bloc.nextToWatch).toBe(1);
+  });
+
+  it('logs the first unticked episode, filling a gap before moving on', async () => {
+    const client = inertClient();
+    seedDetails(client, tracked('WATCHING', 3));
+    const { bloc, tracking } = build({ client, watchedFn: async () => [{ episodeNumber: 1 }, { episodeNumber: 3 }, { episodeNumber: 4 }] });
+
+    await vi.waitFor(() => expect(bloc.watchedNumbers).not.toBeNull());
+    expect(bloc.nextToWatch).toBe(2);
+    bloc.logNext();
+
+    await vi.waitFor(() => expect(tracking.markEpisode).toHaveBeenCalledWith('abc', 2, true));
+  });
+
+  it('moves a planned show to Watching once its first episode is logged', async () => {
+    const client = inertClient();
+    seedDetails(client, tracked('PLANTOWATCH', 0));
+    const { bloc, tracking } = build({ client });
+
+    bloc.logNext();
+
+    await vi.waitFor(() => expect(tracking.save).toHaveBeenCalled());
+    expect(tracking.save.mock.calls[0][0]).toMatchObject({ animeID: 'abc', status: 'WATCHING', episodes: 1 });
+  });
+
+  it('finishes the show when its last episode is ticked', async () => {
+    const client = inertClient();
+    seedDetails(client, tracked('WATCHING', 11));
+    const { bloc, tracking } = build({ client });
+
+    bloc.markEpisode({ episodeNumber: 12, watched: true });
+
+    await vi.waitFor(() => expect(tracking.save).toHaveBeenCalled());
+    expect(tracking.save.mock.calls[0][0]).toMatchObject({ status: 'COMPLETED', episodes: 12 });
+  });
+
+  it('leaves the status alone in the middle, and on an untick', async () => {
+    const client = inertClient();
+    seedDetails(client, tracked('WATCHING', 4));
+    const { bloc, tracking } = build({ client });
+
+    bloc.markEpisode({ episodeNumber: 5, watched: true });
+    await vi.waitFor(() => expect(tracking.markEpisode).toHaveBeenCalledTimes(1));
+    bloc.markEpisode({ episodeNumber: 4, watched: false });
+    await vi.waitFor(() => expect(tracking.markEpisode).toHaveBeenCalledTimes(2));
+
+    expect(tracking.save).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a viewer not tracking the show', () => {
+    const client = inertClient();
+    seedDetails(client, { id: 'abc', episodeCount: 12 });
+    const { bloc, tracking } = build({ client });
+
+    bloc.logNext();
+
+    expect(tracking.markEpisode).not.toHaveBeenCalled();
+  });
+
+  it('is done once everything is watched', () => {
+    const client = inertClient();
+    seedDetails(client, tracked('COMPLETED', 12));
+    expect(build({ client }).bloc.progressView).toBe('done');
   });
 });
 
@@ -1247,14 +1342,6 @@ describe('identity', () => {
 
     expect(bloc.imageSources).toBe(bloc.imageSources);
     expect(bloc.anime).toBe(bloc.anime);
-  });
-
-  it('records that the hero art settled', () => {
-    const { bloc } = build();
-
-    expect(bloc.artLoaded).toBe(false);
-    bloc.artChosen();
-    expect(bloc.artLoaded).toBe(true);
   });
 
   it('joins studios that arrive as a list, and accepts a bare string', () => {

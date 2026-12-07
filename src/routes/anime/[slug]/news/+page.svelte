@@ -3,9 +3,7 @@
   import StructuredData from '$lib/StructuredData.svelte';
   import { breadcrumbSchema } from '$lib/structured-data';
   import { untrack } from 'svelte';
-  import SafeImage from '$lib/components/primitives/SafeImage';
-  import { firstCandidate, orderedSources } from '$lib/components/primitives/SafeImage/SafeImage.logic';
-  import { PHONE_QUERY, DESKTOP_QUERY } from '$lib/stores/viewport';
+  import TitleSubpageHero from '$lib/components/show/TitleSubpageHero';
   import AnimeNews from '$lib/components/show/AnimeNews';
   import ChipGroup, { type ChipGroupItem } from '$lib/components/primitives/ChipGroup';
   import { AnimeNewsPageBloc, type AnimeNewsPageData } from './AnimeNewsPage.bloc.svelte';
@@ -62,8 +60,6 @@
       { name: 'News', url: `${SITE_URL}/anime/${data.animeSlug}/news` }
     ])
   );
-  const bannerPreload = $derived(firstCandidate(bloc?.bannerSources ?? [], 1600));
-  const posterPreload = $derived(bloc?.posterSource ? (orderedSources([], bloc.posterSource, '', 300)[0] ?? null) : null);
 </script>
 
 <Seo
@@ -72,70 +68,18 @@
   image={data.animeImage}
 />
 
-<svelte:head>
-  {#if posterPreload}
-    <link rel="preload" as="image" href={posterPreload} media={PHONE_QUERY} fetchpriority="high" />
-  {/if}
-  {#if bannerPreload}
-    <link rel="preload" as="image" href={bannerPreload} media={DESKTOP_QUERY} fetchpriority="high" />
-  {/if}
-</svelte:head>
 
 <StructuredData schemas={[breadcrumbs]} />
 
 <div class="news-page">
-  <a class="back" href={bloc.backHref}>
-    <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 6H3" /><path d="M5.5 3.5L3 6l2.5 2.5" />
-    </svg>
-    Back to {bloc.title}
-  </a>
-
-  <!-- A scaled-down version of the show page's hero: enough to identify the anime when
-       this URL is reached from a shared link, but deliberately smaller, with no actions
-       or details grid, so it reads as a page ABOUT the news rather than the show page
-       with news bolted on. -->
-  <header class="hero">
-    {#if bloc.bannerSources.length}
-      <div class="hero-bg" aria-hidden="true">
-        <SafeImage
-          sources={bloc.bannerSources}
-          alt=""
-          priority={true}
-          cdnWidth={1600}
-          fallbackSrc="/assets/not found.jpg"
-          className="hero-bg-img"
-        />
-      </div>
-    {/if}
-
-    <div class="hero-inner">
-      <div class="hero-poster">
-        <SafeImage
-          src={bloc.posterSource}
-          alt={bloc.title}
-          className="hero-poster-img"
-          fallbackSrc="/assets/not found.jpg"
-          cdnWidth={300}
-          priority={true}
-        />
-      </div>
-
-      <div class="hero-meta">
-        <span class="kicker">
-          News
-          <span class="dot">·</span>
-          {bloc.storyCount}
-        </span>
-        <h1>{bloc.title}</h1>
-        {#if bloc.titleJp}<span class="jp" lang="ja">{bloc.titleJp}</span>{/if}
-        <span class="sub">
-          {bloc.year}
-          {#if bloc.studio}<span class="dot">·</span>{bloc.studio}{/if}
-        </span>
-      </div>
-    </div>
-  </header>
+  <TitleSubpageHero
+    anime={data.anime}
+    title={bloc.title}
+    titleJp={bloc.titleJp}
+    kicker="News"
+    count={bloc.storyCount}
+    backHref={bloc.backHref}
+  />
 
   {#if !bloc.newsEnabled}
     <!-- Nothing while flags resolve, then a plain message. The hero above stays either
@@ -234,105 +178,6 @@
     gap: 16px;
   }
 
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    align-self: flex-start;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--weeb-fg-secondary);
-    text-decoration: none;
-    transition: color 140ms ease;
-  }
-  .back svg { width: 12px; height: 12px; transition: transform 140ms ease; }
-  .back:hover { color: var(--weeb-fg); }
-  .back:hover svg { transform: translateX(-2px); }
-  .back:focus-visible {
-    outline: 2px solid var(--weeb-accent-hover);
-    outline-offset: 3px;
-    border-radius: var(--weeb-radius-sm);
-  }
-
-  /* Compact hero. Same vocabulary as the show page — banner wash behind, poster left,
-     meta right — at roughly half the height, so the news is what the page is for. */
-  .hero {
-    position: relative;
-    overflow: hidden;
-    border: 1px solid var(--weeb-border);
-    border-radius: var(--weeb-radius-lg);
-    background: var(--weeb-bg-elevated);
-  }
-  .hero-bg { position: absolute; inset: 0; opacity: 0.28; }
-  .hero-bg :global(.hero-bg-img) {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    /* Blurred and dimmed so the title stays readable over any artwork. */
-    filter: blur(18px) saturate(1.1);
-    transform: scale(1.1);
-  }
-  /* Fade to the page background at the bottom edge so the hero doesn't end on a hard
-     line against the list below. */
-  .hero::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      100deg,
-      color-mix(in oklch, var(--weeb-bg) 88%, transparent),
-      color-mix(in oklch, var(--weeb-bg) 55%, transparent)
-    );
-  }
-
-  .hero-inner {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding: 18px 20px;
-  }
-
-  .hero-poster {
-    width: 68px;
-    flex: none;
-    aspect-ratio: 2 / 3;
-    border-radius: var(--weeb-radius);
-    overflow: hidden;
-    background: var(--weeb-surface);
-    box-shadow: 0 6px 18px oklch(0% 0 0 / 0.35);
-  }
-  .hero-poster :global(.hero-poster-img) { width: 100%; height: 100%; object-fit: cover; }
-
-  .hero-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-family: var(--weeb-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--weeb-accent-hover);
-  }
-  .hero-meta h1 {
-    margin: 0;
-    font-size: clamp(20px, 2.6vw, 26px);
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    text-wrap: balance;
-  }
-  .jp { font-size: 13px; color: var(--weeb-fg-secondary); }
-  .sub {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--weeb-fg-muted);
-  }
-  .dot { color: var(--weeb-fg-muted); opacity: 0.6; }
-
   /* The chips themselves are Primitives/ChipGroup's pill variant; this places
      the row and, below 480px, makes it scroll rather than stack. */
   .filters { display: flex; min-width: 0; }
@@ -413,7 +258,4 @@
     .filters :global(.cg-item) { flex: none; }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .back, .back svg { transition: none; }
-  }
 </style>

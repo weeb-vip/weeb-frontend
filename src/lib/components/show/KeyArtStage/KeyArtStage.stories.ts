@@ -78,7 +78,7 @@ export const FullViewport: Story = {
 /**
  * How the two heroes use it: no padded stage and no text scrim, because they
  * lay their own content out and set it on panel glass rather than straight on
- * the picture. `Composites/Home/HeroBanner` and `Composites/Show/ShowHero` are
+ * the picture. `Composites/Home/HeroBanner` and `Composites/Show/TitleHero` are
  * this stage with their own panel on it.
  */
 export const AsAHeroBackdrop: Story = {

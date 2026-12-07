@@ -5,6 +5,8 @@ import {
   MangaContentBloc,
   factsFor,
   publishedRange,
+  publishingState,
+  lengthFacts,
   type Work,
 } from './MangaContent.bloc.svelte';
 
@@ -435,5 +437,119 @@ describe('a page with no record', () => {
 
     expect(bloc.work).toBeNull();
     expect(bloc.hasWork).toBe(false);
+  });
+});
+
+describe('the title hero', () => {
+  describe('publishingState', () => {
+    it('calls a running series ongoing, with where and since when', () => {
+      expect(
+        publishingState({ status: 'Publishing', publishedFrom: '2020-04-28', serialization: 'Shounen Sunday' }),
+      ).toEqual({ headline: 'Ongoing', dot: 'var(--weeb-green)', note: 'Since 2020 in Shounen Sunday' });
+    });
+
+    it('gives a finished series its run', () => {
+      expect(
+        publishingState({ status: 'Finished', publishedFrom: '1997-05-01', publishedTo: '2008-09-01' }),
+      ).toEqual({ headline: 'Finished', dot: 'var(--weeb-accent)', note: 'Ran 1997 – 2008' });
+    });
+
+    it('passes any other status through, muted', () => {
+      expect(publishingState({ status: 'On Hiatus' })).toEqual({
+        headline: 'On Hiatus',
+        dot: 'var(--weeb-fg-muted)',
+        note: '',
+      });
+    });
+
+    it('is null without a status', () => {
+      expect(publishingState({})).toBeNull();
+      expect(publishingState(null)).toBeNull();
+    });
+  });
+
+  function bloc(work: Work) {
+    return new MangaContentBloc({
+      source: () => ({ work, ssrError: null }),
+      preferences: readable({ titleLanguage: 'english' }) as any,
+      imageUrl: (id, path) => `/cdn/${path ?? ''}/${id}`,
+    });
+  }
+
+  it('puts the years and the authors on the facts line', () => {
+    const b = bloc({ publishedFrom: '2020-01-01', status: 'Publishing', authors: ['Yamada', 'Abe'] });
+    expect(b.heroFacts).toEqual(['2020 – ongoing', 'Yamada & Abe']);
+  });
+
+  it('puts the length between the years and the authors', () => {
+    const b = bloc({
+      publishedFrom: '1997-05-30',
+      publishedTo: '2008-09-30',
+      status: 'Finished',
+      volumes: 10,
+      chapters: 1240,
+      authors: ['Kouta Hirano'],
+    });
+    expect(b.heroFacts).toEqual(['1997 – 2008', '10 vol', '1,240 ch', 'Kouta Hirano']);
+  });
+
+  it('says nothing of a length it does not know', () => {
+    expect(lengthFacts(null)).toEqual([]);
+    expect(lengthFacts({ volumes: null, chapters: 0 })).toEqual([]);
+    expect(lengthFacts({ volumes: 3 })).toEqual(['3 vol']);
+  });
+
+  it('links the series line to the adaptations, counting them when there are several', () => {
+    expect(bloc({ adaptations: [] }).heroLinks).toEqual([]);
+    expect(bloc({ adaptations: [{ id: 'a' }] }).heroLinks[0].label).toBe('Adapted as anime →');
+    expect(bloc({ adaptations: [{ id: 'a' }, { id: 'b' }] }).heroLinks).toEqual([
+      { label: 'Adapted as anime: 2 entries →', href: '#adaptations-heading' },
+    ]);
+  });
+
+  it('shows the score to two places, the rank, and the audience as a genre', () => {
+    const b = bloc({ score: 8.871, ranking: 32, demographic: 'Shounen' });
+    expect(b.score).toBe('8.87');
+    expect(b.rank).toBe(32);
+    expect(b.heroGenres).toEqual(['Shounen']);
+  });
+
+  it('keeps the publishing card only for a work still running', () => {
+    expect(bloc({ status: 'Publishing' }).isOngoing).toBe(true);
+    expect(bloc({ status: 'Finished' }).isOngoing).toBe(false);
+    expect(bloc({ status: 'On Hiatus' }).isOngoing).toBe(false);
+    expect(bloc({}).isOngoing).toBe(false);
+  });
+
+  it('lists the Information rows in reading order, dropping what it does not know', () => {
+    const b = bloc({
+      authors: ['Kouta Hirano'],
+      serialization: 'Young King OURs',
+      demographic: 'Seinen',
+      volumes: 10,
+      chapters: 95,
+      publishedFrom: '1997-05-30T00:00:00Z',
+      publishedTo: '2008-09-30T00:00:00Z',
+      titleEn: 'Hellsing',
+      titleJp: 'ヘルシング',
+      titleSynonyms: [],
+    } as any);
+    expect(b.information).toEqual([
+      { label: 'Author', value: 'Kouta Hirano' },
+      { label: 'Magazine', value: 'Young King OURs' },
+      { label: 'Audience', value: 'Seinen' },
+      { label: 'Volumes', value: '10' },
+      { label: 'Chapters', value: '95' },
+      { label: 'Published', value: '30 May 1997 – 30 Sep 2008' },
+      { label: 'Japanese', value: 'ヘルシング', lang: 'ja' },
+    ]);
+  });
+
+  it('reads Ongoing for a work still publishing, and lists its other titles', () => {
+    const b = bloc({ publishedFrom: '2020-01-01T00:00:00Z', titleSynonyms: ['A', 'B'] } as any);
+    expect(b.information).toEqual([
+      { label: 'Published', value: '01 Jan 2020 – Ongoing' },
+      { label: 'Synonyms', value: 'A, B' },
+    ]);
   });
 });

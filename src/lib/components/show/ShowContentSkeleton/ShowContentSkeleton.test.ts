@@ -8,7 +8,7 @@ import { sectionTabs } from '$lib/components/show/ShowContent.rules';
  *
  * The regression it was rebuilt for is that it used to draw a DIFFERENT page --
  * a centred card over a 600px hero, a sidebar and a tabbed panel -- none of
- * which had existed since the page became ShowHero + ShowQuickInfo + a stack of
+ * which had existed since the page became a hero over a stack of
  * ShowSections, so the layout jumped the moment the real page painted.
  *
  * A skeleton is almost entirely appearance, and jsdom applies no CSS, so this
@@ -40,12 +40,11 @@ describe('ShowContentSkeleton', () => {
   });
 
   describe('the block stack matches what loads', () => {
-    it('draws the hero, the quick-info bar, the section nav and the section column', () => {
+    it('draws the hero, the section nav and the section column', () => {
       const { container } = render(ShowContentSkeleton, { props: {} });
 
       // One of each, in the order ShowContent renders them.
       expect(container.querySelectorAll('.skeleton-hero')).toHaveLength(1);
-      expect(container.querySelectorAll('.skeleton-quick-info')).toHaveLength(1);
       expect(container.querySelectorAll('.skeleton-nav')).toHaveLength(1);
       expect(container.querySelectorAll('.skeleton-main')).toHaveLength(1);
 
@@ -55,31 +54,19 @@ describe('ShowContentSkeleton', () => {
       );
       expect(blocks).toEqual([
         'skeleton-hero',
-        'skeleton-quick-info',
         'skeleton-nav',
         'skeleton-main'
       ]);
     });
 
-    it('stands the identity panel in the hero, as ShowHero does', () => {
+    it('draws TitleHero in the hero: cover, name, pitch with its action, and the context card', () => {
       const { container } = render(ShowContentSkeleton, { props: {} });
 
       const hero = container.querySelector('.skeleton-hero') as HTMLElement;
-      // Poster beside title-and-qualifiers, then the body band under them --
-      // ShowIdentityPanel's two bands.
-      expect(hero.querySelector('.skeleton-panel .skeleton-identity')).toBeInTheDocument();
       expect(hero.querySelector('.skeleton-poster')).toBeInTheDocument();
-      expect(hero.querySelector('.skeleton-panel .skeleton-panel-body')).toBeInTheDocument();
-    });
-
-    it('splits the quick-info bar into the chip row and the tracking controls', () => {
-      const { container } = render(ShowContentSkeleton, { props: {} });
-
-      const bar = container.querySelector('.skeleton-quick-info') as HTMLElement;
-      // ShowQuickInfo's own split: facts on the left, the viewer's three
-      // controls (add, score, stepper) on the right.
-      expect(bar.querySelectorAll('.skeleton-chips > *')).toHaveLength(5);
-      expect(bar.querySelectorAll('.skeleton-controls > *')).toHaveLength(3);
+      expect(hero.querySelector('.skeleton-name')).toBeInTheDocument();
+      expect(hero.querySelector('.skeleton-pitch .skeleton-action')).toBeInTheDocument();
+      expect(hero.querySelector('.skeleton-card')).toBeInTheDocument();
     });
 
     it('draws one section per section the page can have, each with a ruled heading', () => {
@@ -149,8 +136,7 @@ describe('ShowContentSkeleton', () => {
       const leaves = [...container.querySelectorAll('div')].filter((el) => el.children.length === 0);
       const notPlaceholders = leaves.filter((el) => !el.classList.contains('animate-pulse'));
       expect(notPlaceholders.map((el) => el.classList[0])).toEqual([
-        'skeleton-hero-art',
-        'skeleton-hero-scrim'
+        'skeleton-hero-art'
       ]);
     });
 

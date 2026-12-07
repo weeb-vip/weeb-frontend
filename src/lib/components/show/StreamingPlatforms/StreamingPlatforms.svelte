@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { StreamingPlatformsBloc } from './StreamingPlatforms.bloc.svelte';
+  import { PHONE_LOGO_LIMIT, StreamingPlatformsBloc } from './StreamingPlatforms.bloc.svelte';
 
   /** The rows the API gave us, or nothing when this show has no listings. */
   export type StreamingPlatform = { platform: string; name?: string | null; url: string };
@@ -13,11 +13,18 @@
      * the logos breaks that column instead of matching it.
      */
     centerOnMobile = false,
+    /**
+     * Label beside the logos rather than above them, with no rule on top: the
+     * title page's action row, where the row sits next to Add to List. On a
+     * phone the logos past the fifth fold into a "+N" button.
+     */
+    inline = false,
     /** Defaults to the real PostHog gate; stories inject a stub that just answers. */
     bloc = new StreamingPlatformsBloc(),
   }: {
     platforms?: StreamingPlatform[] | null;
     centerOnMobile?: boolean;
+    inline?: boolean;
     bloc?: StreamingPlatformsBloc;
   } = $props();
 
@@ -27,16 +34,18 @@
 </script>
 
 {#if bloc.enabled && platforms && platforms.length > 0}
-  <div class="streaming-platforms">
+  {@const folded = inline && !bloc.expanded ? Math.max(0, platforms.length - PHONE_LOGO_LIMIT) : 0}
+  <div class="streaming-platforms" class:inline>
     <span class="label">Watch on</span>
     <div class="platforms-list" class:center-mobile={centerOnMobile}>
-      {#each platforms as platform}
+      {#each platforms as platform, i}
         {@const name = platform.name || platform.platform}
         <a
           href={bloc.hrefFor(platform.url)}
           target="_blank"
           rel="noopener noreferrer"
           class="platform-link"
+          class:folded={folded > 0 && i >= PHONE_LOGO_LIMIT}
           data-tip={name}
           aria-label={`Watch on ${name}`}
         >
@@ -48,6 +57,15 @@
           />
         </a>
       {/each}
+      {#if folded > 0}
+        <!-- Phones only: on a wider screen every logo already fits. -->
+        <button
+          type="button"
+          class="platforms-more"
+          aria-label="Show {folded} more platforms"
+          onclick={() => bloc.expand()}>+{folded}</button
+        >
+      {/if}
     </div>
   </div>
 {/if}
@@ -149,8 +167,39 @@
   /* Enlarge the logos for touch on every surface. Centring is opt-in via
      `centerOnMobile` — the anime page hero centres its meta column at 768px,
      the homepage banner stays left-aligned. */
+  /* Inline: the action row's version. Label beside the logos, no rule above. */
+  .streaming-platforms.inline {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+    margin: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .platforms-more {
+    display: none;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--weeb-surface);
+    border: 1px solid var(--weeb-border);
+    color: var(--weeb-fg-secondary);
+    font: 600 12px var(--weeb-font);
+    cursor: pointer;
+  }
+
   @media (max-width: 768px) {
     .platforms-list { gap: 1.4rem; }
+    .inline .platforms-list { gap: 4px; flex-wrap: nowrap; }
+    .inline .platform-link {
+      width: 44px;
+      height: 44px;
+      align-items: center;
+      justify-content: center;
+    }
+    .inline .platform-icon { width: 28px; height: 28px; }
+    .inline .platform-link.folded { display: none; }
+    .platforms-more { display: inline-flex; align-items: center; }
     .platforms-list.center-mobile { justify-content: center; }
     .platform-icon { width: 38px; height: 38px; }
   }

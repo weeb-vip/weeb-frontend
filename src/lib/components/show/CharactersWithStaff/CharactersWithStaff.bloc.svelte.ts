@@ -1,13 +1,21 @@
 import {
   createQuery,
+  keepPreviousData,
   type QueryClient,
   type QueryObserverResult,
 } from '@tanstack/svelte-query';
-import { fromStore } from 'svelte/store';
-import { SvelteSet } from 'svelte/reactivity';
+import { fromStore, toStore } from 'svelte/store';
 import { browser } from '$app/environment';
-import { getCharactersAndStaffByAnimeID } from '$lib/services/query-options';
+import {
+  getCharacterPage,
+  CHARACTER_PAGE_SIZE,
+  type CharacterRoleFilter,
+} from '$lib/services/query-options';
 import { createQueryClient, getQueryClient } from '$lib/services/query-client';
+import type { CharacterEntry } from '$lib/components/show/CharacterCard';
+
+export type { CharacterEntry, StaffLike } from '$lib/components/show/CharacterCard';
+export { orderVoiceActors } from '$lib/components/show/CharacterCard';
 
 /**
  * The browser shares one client; a server render gets its own, so nothing is
@@ -15,27 +23,6 @@ import { createQueryClient, getQueryClient } from '$lib/services/query-client';
  */
 function defaultQueryClient(): QueryClient {
   return browser ? getQueryClient() : createQueryClient();
-}
-
-/** A voice actor as the cards read one. */
-export interface StaffLike {
-  id?: string | null;
-  slug?: string | null;
-  givenName?: string | null;
-  familyName?: string | null;
-  language?: string | null;
-  [key: string]: unknown;
-}
-
-/** One character and everyone who voiced them. */
-export interface CharacterEntry {
-  character: {
-    id?: string | null;
-    name?: string | null;
-    role?: string | null;
-    [key: string]: unknown;
-  };
-  staff?: StaffLike[] | null;
 }
 
 export type CharacterFilter = 'all' | 'main' | 'supporting' | 'minor';
@@ -47,105 +34,139 @@ export const CHARACTER_FILTERS: { value: CharacterFilter; label: string }[] = [
   { value: 'minor', label: 'Minor' },
 ];
 
+/** How many cards the show page draws; the rest are on the cast page. */
+export const CHARACTER_PAGE = CHARACTER_PAGE_SIZE;
+
+/** A filter as anime-api's `CharacterRole` spells it. */
+export function roleParam(filter: CharacterFilter): CharacterRoleFilter {
+  return filter.toUpperCase() as CharacterRoleFilter;
+}
+
+/** Reads `?role=` leniently: anything unknown is "all", never an error. */
+export function parseFilter(value: string | null | undefined): CharacterFilter {
+  const lower = (value ?? '').toLowerCase();
+  return CHARACTER_FILTERS.some((f) => f.value === lower) ? (lower as CharacterFilter) : 'all';
+}
+
 /**
- * Where the cast comes from. Narrowed to "give me the query options for this
- * anime", which is all the bloc uses -- a story hands over a resolved (or
- * never-resolving, or rejecting) promise instead of a GraphQL client.
+ * The cast page in one filter, page one. `all` is the bare address, so the
+ * canonical cast page has exactly one URL.
  */
-export type CharactersQueryPort = (animeId: string) => {
+export function castFilterHref(castHref: string, filter: CharacterFilter): string {
+  return filter === 'all' ? castHref : `${castHref}?role=${filter}`;
+}
+
+/** One page of the cast, as anime-api answers it. */
+export interface CharacterPageResult {
+  total: number;
+  page: number;
+  perPage: number;
+  characters: CharacterEntry[];
+}
+
+/**
+ * Where a page of the cast comes from. Narrowed to "the query options for this
+ * anime in this role", which is all the bloc uses -- a story hands over a
+ * resolved (or never-resolving, or rejecting) promise instead of a client.
+ */
+export type CharacterPagePort = (
+  animeId: string,
+  role: CharacterRoleFilter,
+) => {
   queryKey: readonly unknown[];
-  queryFn: () => Promise<CharacterEntry[]>;
+  queryFn: () => Promise<CharacterPageResult | null | undefined>;
 };
 
-/** What the view knows: which anime, and whatever the loader already fetched. */
-export type CharactersAccessor = () => {
-  animeId: string;
-  /** The SSR payload, when the page had one. Present means the query never runs. */
-  ssrCharactersData: { charactersAndStaffByAnimeId?: CharacterEntry[] | null } | null;
-};
+/** What the view knows: which anime, and where its full cast page lives. */
+export type CharactersAccessor = () => { animeId: string; castHref: string };
 
 export interface CharactersWithStaffDeps {
   source?: CharactersAccessor;
-  characters?: CharactersQueryPort;
+  characters?: CharacterPagePort;
   queryClient?: QueryClient;
 }
 
-/** main > supporting > minor. The order the page is read in. */
-function rolePriority(role: string | null | undefined): number {
-  const value = (role ?? '').toLowerCase();
-  if (value.includes('main') || value.includes('protagonist')) return 3;
-  if (value.includes('supporting')) return 2;
-  return 1;
-}
-
-/** Which filter bucket a role falls in. Same words, one place. */
-export function matchesFilter(role: string | null | undefined, filter: CharacterFilter): boolean {
-  const value = (role ?? '').toLowerCase();
-  switch (filter) {
-    case 'main':
-      return value.includes('main') || value.includes('protagonist');
-    case 'supporting':
-      return value.includes('supporting');
-    case 'minor':
-      return (
-        !value.includes('main') && !value.includes('supporting') && !value.includes('protagonist')
-      );
-    default:
-      return true;
-  }
-}
-
 /**
- * The cast list: where it comes from, how it is ordered, which slice of it is
- * on screen, and which cards are open.
+ * The show page's cast section: the first page of the cast in the chosen
+ * role, fetched once the section nears the viewport, with the rest one link
+ * away on the cast page.
  *
- * The fetch is the reason for the bloc -- the component either renders what the
- * page loader already had or runs its own query for it, and both paths have to
- * present the same loading/error/empty shape to the view.
+ * It asks anime-api for one page rather than the whole cast: One Piece's is
+ * over 1,300 entries, a megabyte and seconds of API time, for a section that
+ * draws 24 cards. Filtering is the API's too, so "Main" is the first 24 main
+ * characters of the whole cast, not of the 24 already on screen.
  */
 export class CharactersWithStaffBloc {
   readonly filters = CHARACTER_FILTERS;
 
   readonly #source: CharactersAccessor;
-  readonly #query: { readonly current: QueryObserverResult<CharacterEntry[], unknown> };
+  readonly #query: {
+    readonly current: QueryObserverResult<CharacterPageResult | null | undefined, unknown>;
+  };
 
   #filter = $state<CharacterFilter>('all');
-  readonly #expanded = new SvelteSet<string>();
+  /**
+   * The section has come near the viewport and asked for the cast. Until then
+   * nothing is fetched: the cast is below the fold and must not compete with
+   * the hero.
+   */
+  #requested = $state(false);
 
   constructor({
-    source = () => ({ animeId: '', ssrCharactersData: null }),
-    characters = getCharactersAndStaffByAnimeID as CharactersQueryPort,
+    source = () => ({ animeId: '', castHref: '' }),
+    characters = getCharacterPage as CharacterPagePort,
     queryClient = defaultQueryClient(),
   }: CharactersWithStaffDeps = {}) {
     this.#source = source;
-    const { animeId, ssrCharactersData } = source();
 
-    this.#query = fromStore(
-      createQuery(
-        {
-          ...characters(animeId),
-          // Nothing to fetch when the page was rendered with the cast already
-          // in hand.
-          enabled: !ssrCharactersData,
-        },
-        queryClient,
-      ),
-    );
+    const options = toStore(() => {
+      const { animeId } = this.#source();
+      return {
+        ...characters(animeId, roleParam(this.#filter)),
+        enabled: this.#requested && Boolean(animeId),
+        // Switching filter keeps the current cards up until the next page
+        // lands, instead of collapsing the section to a skeleton and back.
+        placeholderData: keepPreviousData,
+      };
+    });
+    this.#query = fromStore(createQuery(options, queryClient));
   }
 
-  /** The SSR payload if there was one, otherwise whatever the query has. */
+  /**
+   * Fetch the cast. The view calls this when the section nears the viewport;
+   * a second call does nothing.
+   */
+  request(): void {
+    this.#requested = true;
+  }
+
+  get #page(): CharacterPageResult | null | undefined {
+    return this.#query.current.data;
+  }
+
   get entries(): CharacterEntry[] {
-    const ssr = this.#source().ssrCharactersData;
-    if (ssr) return ssr.charactersAndStaffByAnimeId ?? [];
-    return this.#query.current.data ?? [];
+    return this.#page?.characters ?? [];
   }
 
+  /** How many characters the current filter has across the whole cast. */
+  get total(): number {
+    return this.#page?.total ?? 0;
+  }
+
+  /** Still waiting: not yet asked for, or asked and on its way. */
   get isLoading(): boolean {
-    return this.#source().ssrCharactersData ? false : this.#query.current.isLoading;
+    if (!this.#requested) return true;
+    const q = this.#query.current;
+    return !q.data && !q.isError;
+  }
+
+  /** A new filter's page is on its way; the previous one is still on screen. */
+  get isSwitching(): boolean {
+    return this.#query.current.isPlaceholderData;
   }
 
   get isError(): boolean {
-    return this.#source().ssrCharactersData ? false : this.#query.current.isError;
+    return this.#query.current.isError && !this.#query.current.data;
   }
 
   /** The cause, for the banner's second line. Empty when there is nothing useful to say. */
@@ -158,62 +179,37 @@ export class CharactersWithStaffBloc {
     return this.#query.current.isFetching;
   }
 
-  /** True once we know there is no cast at all, rather than none in this filter. */
-  get isEmpty(): boolean {
-    return this.entries.length === 0;
-  }
-
   get filter(): CharacterFilter {
     return this.#filter;
   }
 
-  /**
-   * Importance first, then name. Sorted before filtering so switching filters
-   * never reshuffles the cards that stay.
-   */
-  get visible(): CharacterEntry[] {
-    const sorted = [...this.entries].sort((a, b) => {
-      const byRole = rolePriority(b.character.role) - rolePriority(a.character.role);
-      if (byRole !== 0) return byRole;
-      return (a.character.name ?? '').localeCompare(b.character.name ?? '');
-    });
-
-    if (this.#filter === 'all') return sorted;
-    return sorted.filter((entry) => matchesFilter(entry.character.role, this.#filter));
+  /** True once we know there is no cast at all, rather than none in this filter. */
+  get isEmpty(): boolean {
+    return this.#filter === 'all' && !this.isSwitching && this.entries.length === 0;
   }
 
-  /** The cast is here, but this filter matches none of it. */
+  /** The cast exists, but this filter matches none of it. */
   get isFilteredOut(): boolean {
-    return !this.isEmpty && this.visible.length === 0;
+    return this.#filter !== 'all' && !this.isSwitching && this.entries.length === 0;
+  }
+
+  /** How many characters in this filter are not on screen. */
+  get hiddenCount(): number {
+    return Math.max(0, this.total - this.entries.length);
+  }
+
+  /** The cast page in the current filter: where "View all" goes. */
+  get allHref(): string {
+    return castFilterHref(this.#source().castHref, this.#filter);
+  }
+
+  /** A filter chip's link: the cast page, so the chips work without a script. */
+  filterHref(filter: CharacterFilter): string {
+    return castFilterHref(this.#source().castHref, filter);
   }
 
   selectFilter(filter: string): void {
-    this.#filter = filter as CharacterFilter;
-  }
-
-  isExpanded(entry: CharacterEntry): boolean {
-    return this.#expanded.has(entry.character.name ?? '');
-  }
-
-  /** A card with one voice actor has nothing to open. */
-  hasMultipleVoiceActors(entry: CharacterEntry): boolean {
-    return (entry.staff?.length ?? 0) > 1;
-  }
-
-  primaryVoiceActor(entry: CharacterEntry): StaffLike | undefined {
-    return entry.staff?.[0];
-  }
-
-  toggleExpanded(entry: CharacterEntry): void {
-    if (!this.hasMultipleVoiceActors(entry)) return;
-    const key = entry.character.name ?? '';
-    if (this.#expanded.has(key)) this.#expanded.delete(key);
-    else this.#expanded.add(key);
-  }
-
-  /** Whether the role reads as a lead, which is the only distinction the cards draw. */
-  isLeadRole(entry: CharacterEntry): boolean {
-    return matchesFilter(entry.character.role, 'main');
+    this.#filter = parseFilter(filter);
   }
 
   retry(): void {

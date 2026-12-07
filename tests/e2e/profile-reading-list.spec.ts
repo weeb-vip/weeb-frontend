@@ -26,20 +26,35 @@ async function firstResolvingSlug(page: Page): Promise<string | null> {
 }
 
 /**
- * Open the work's status menu and pick an option. Waits for the menu rather
- * than trusting the click: the control is interactive only once hydrated, and a
- * click that lands before then does nothing, surfacing later as a missing row.
+ * Put the work on the Reading shelf from its page: "Add to List" if it is not
+ * on one yet, then the status menu. Each step waits for the control to answer
+ * rather than trusting the click, because a click before hydration does nothing.
  */
-async function chooseStatus(page: Page, option: string) {
-  const trigger = page.locator('.wv-select-trigger').first();
-  await expect(trigger).toBeVisible({ timeout: 20000 });
-  const menu = page.locator('.wv-select-menu');
+async function setReading(page: Page) {
+  const track = page.locator('.th-action');
+  const add = track.getByRole('button', { name: 'Add to List' });
+  const trigger = track.locator('.asd-btn').first();
+  await expect(add.or(trigger)).toBeVisible({ timeout: 20000 });
+
+  if (await add.isVisible()) {
+    await expect(async () => {
+      await add.click();
+      await expect(trigger).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30000 });
+  }
+
+  const added = page.waitForResponse(
+    (r) => r.url().includes('graphql') && (r.request().postData() || '').includes('AddWork') &&
+      (r.request().postData() || '').includes('READING'),
+    { timeout: 30000 },
+  );
+  const menu = page.locator('.asd-menu');
   await expect(async () => {
     await trigger.click();
     await expect(menu).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 30000 });
-  await menu.getByRole('option', { name: option, exact: true }).click();
-  await expect(menu).toHaveCount(0, { timeout: 10000 });
+  await menu.getByRole('button', { name: 'Reading', exact: true }).click();
+  return (await added).json();
 }
 
 test.describe('Profile reading list (logged in)', () => {
@@ -54,12 +69,7 @@ test.describe('Profile reading list (logged in)', () => {
     // Put the work on the Reading shelf from its own page.
     await page.goto(`/manga/${slug}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await waitForShowPage(page);
-    const added = page.waitForResponse(
-      (r) => r.url().includes('graphql') && (r.request().postData() || '').includes('AddWork'),
-      { timeout: 30000 },
-    );
-    await chooseStatus(page, 'Reading');
-    expect((await (await added).json()).data?.AddWork?.status).toBe('READING');
+    expect((await setReading(page)).data?.AddWork?.status).toBe('READING');
 
     // The reading list, manga medium, Reading tab.
     await page.goto('/profile/anime?medium=manga&status=READING', {

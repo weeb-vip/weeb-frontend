@@ -99,9 +99,10 @@
   /* Ground, blur, border, radius and shadow are `.weeb-panel` -- this is the
      identity panel's twin, standing on the same key art beside it. Only how it
      sits in the hero row, how wide it is and what it pads by are its own. */
+  /* Fills the title hero's context column, beside or above the context card. */
   .hero-aside {
-    flex: 0 0 auto;
-    width: 320px;
+    width: 100%;
+    box-sizing: border-box;
     padding: 20px;
   }
 

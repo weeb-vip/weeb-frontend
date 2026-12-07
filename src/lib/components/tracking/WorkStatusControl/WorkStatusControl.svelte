@@ -1,21 +1,28 @@
 <script lang="ts">
-  import Select from '$lib/components/primitives/Select';
-  import { WorkStatusControlBloc } from './WorkStatusControl.bloc.svelte';
+  import { faPlus } from '@fortawesome/free-solid-svg-icons';
+  import Button from '$lib/components/primitives/Button';
+  import AnimeStatusDropdown from '$lib/components/tracking/AnimeStatusDropdown';
+  import {
+    buttonColorFor,
+    buttonSizeFor,
+    type AnimeActionsVariant
+  } from '$lib/components/tracking/AnimeActions/AnimeActions.bloc.svelte';
+  import { NOT_TRACKING, WorkStatusControlBloc } from './WorkStatusControl.bloc.svelte';
 
   /**
    * Put a work on your shelf, or move it.
    *
-   * The reading counterpart of AnimeStatusDropdown, and deliberately a much
-   * smaller thing: that component carries four visual variants and its own
-   * menu, because it renders on cards, hero banners and list rows. This renders
-   * in one place, so it borrows the themed Select instead of growing a second
-   * dropdown implementation.
+   * The reading counterpart of AnimeActions, drawn with the same parts so a
+   * manga page and an anime page offer the same control: an "Add to List"
+   * button until the work is tracked, then the shared status menu with the
+   * reading statuses in it. Only the writes differ, and those live in the bloc.
    */
 
   let {
     workId,
     /** The viewer's existing row, or null when signed out or untracked. */
     userWork = null,
+    variant = 'default',
     /**
      * Defaults to a bloc that reads this component's props through an accessor,
      * so the call site stays `<WorkStatusControl {workId} {userWork} />`. The
@@ -26,24 +33,32 @@
   }: {
     workId: string;
     userWork?: { id?: string | null; status?: string | null } | null;
+    variant?: AnimeActionsVariant;
     bloc?: WorkStatusControlBloc;
   } = $props();
+
+  const isIconOnly = $derived(variant === 'icon-only');
 </script>
 
-<div class="work-status">
-  <Select
-    value={bloc.status}
-    options={bloc.options}
-    ariaLabel="Reading status"
-    placeholder="Not tracking"
-    disabled={bloc.busy}
-    onChange={(detail) => bloc.selectStatus(String(detail.value))}
+{#if bloc.isTracked}
+  <AnimeStatusDropdown
+    entry={{ id: userWork?.id ?? '', anime: { id: workId }, status: bloc.status }}
+    {variant}
+    options={bloc.readingOptions}
+    onStatusChange={({ status }) => bloc.selectStatus(status)}
+    onDelete={() => bloc.selectStatus(NOT_TRACKING)}
   />
-</div>
-
-<style>
-  .work-status {
-    display: inline-flex;
-    align-items: center;
-  }
-</style>
+{:else}
+  <Button
+    color={buttonColorFor(variant)}
+    size={buttonSizeFor(variant)}
+    icon={isIconOnly ? faPlus : null}
+    ariaLabel={isIconOnly ? 'Add to list' : undefined}
+    status={bloc.busy ? 'loading' : 'idle'}
+    onClick={() => bloc.addToList()}
+  >
+    {#if !isIconOnly}
+      {variant === 'hero' || variant === 'primary' ? 'Add to List' : 'Add to list'}
+    {/if}
+  </Button>
+{/if}

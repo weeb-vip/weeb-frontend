@@ -94,7 +94,10 @@ const CACHEABLE_ROUTES: Array<{
   { pattern: /^\/people\/([^/]+)$/,     ttl: 12 * HOUR, swr: DAY, maxAge: 300, sMaxAge: 1800, tags: (m) => [`person:${m[1]}`] },
 
   // News arrives in batches from the ingest, which can purge `news`.
-  { pattern: /^\/anime\/([^/]+)\/news$/, ttl: 12 * HOUR, swr: DAY, maxAge: 300, sMaxAge: 1800, tags: (m) => [`show:${m[1]}`, 'news'] }
+  { pattern: /^\/anime\/([^/]+)\/news$/, ttl: 12 * HOUR, swr: DAY, maxAge: 300, sMaxAge: 1800, tags: (m) => [`show:${m[1]}`, 'news'] },
+  // The full cast, one page per URL (role and page are in the query string,
+  // which the adapter keys on). A cast changes about as often as the show page.
+  { pattern: /^\/anime\/([^/]+)\/characters$/, ttl: 12 * HOUR, swr: DAY, maxAge: 300, sMaxAge: 1800, tags: (m) => [`show:${m[1]}`] }
 ];
 
 function resizerOff(): boolean {

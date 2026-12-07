@@ -10,9 +10,8 @@ import ShowInformation from './ShowInformation.svelte';
  * different claim from "we have no licensor data". So most of these assert a
  * label is not in the document at all.
  *
- * Rows are label/value pairs of spans, not a real `<dl>`, so they are queried
- * by their visible label text. The grid's *shape* (one column, two, or four) is
- * media-query CSS and is invisible to jsdom.
+ * Rows are `<dt>`/`<dd>` pairs in a `<dl>`, queried by their visible label
+ * text; the column the list sits in is the page's CSS and invisible to jsdom.
  */
 
 const full = {
@@ -42,7 +41,6 @@ describe('ShowInformation', () => {
       expect(within(row('Studios')).getByText('Sunrise, Bones')).toBeInTheDocument();
       expect(within(row('Source')).getByText('Original')).toBeInTheDocument();
       expect(within(row('Licensors')).getByText('Funimation')).toBeInTheDocument();
-      expect(within(row('Rating')).getByText('R - 17+')).toBeInTheDocument();
       expect(within(row('Broadcast')).getByText('Saturdays at 01:00 (JST)')).toBeInTheDocument();
     });
 
@@ -55,13 +53,26 @@ describe('ShowInformation', () => {
       expect(screen.getByText('Kaubōi Bibappu')).not.toHaveAttribute('lang');
     });
 
-    it('runs the synonyms across the full width as one comma list', () => {
-      const { container } = render(ShowInformation, { props: { anime: full } });
+    it('joins the synonyms into one comma list', () => {
+      render(ShowInformation, { props: { anime: full } });
 
       expect(within(row('Synonyms')).getByText('Bebop, CB')).toBeInTheDocument();
-      // `--full` is the contract: it is what makes the row span the grid rather
-      // than sit in one narrow cell. Whether it *looks* full width needs CSS.
-      expect(container.querySelector('.info-item--full')).toBe(row('Synonyms'));
+    });
+
+    it('is a description list a screen reader can walk term by term', () => {
+      render(ShowInformation, { props: { anime: full } });
+
+      expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual([
+        'Studios',
+        'Source',
+        'Broadcast',
+        'Aired',
+        'Licensors',
+        'Japanese',
+        'Romaji',
+        'Synonyms',
+      ]);
+      expect(screen.getAllByRole('definition')).toHaveLength(8);
     });
   });
 
@@ -137,7 +148,6 @@ describe('ShowInformation', () => {
       ['Japanese', 'titleJp'],
       ['Romaji', 'titleRomaji'],
       ['Source', 'source'],
-      ['Rating', 'rating'],
       ['Broadcast', 'broadcast']
     ])('omits %s when the record has no %s', (label) => {
       render(ShowInformation, { props: { anime: {} } });
@@ -162,6 +172,12 @@ describe('ShowInformation', () => {
 
       expect(container.querySelectorAll('.info-item')).toHaveLength(1);
     });
+  });
+
+  it('leaves the score out: the hero already shows it, and here it read as an age rating', () => {
+    render(ShowInformation, { props: { anime: full } });
+
+    expect(screen.queryByText('Rating')).not.toBeInTheDocument();
   });
 
   describe('shapes the API sends more than one way', () => {

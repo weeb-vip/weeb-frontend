@@ -77,7 +77,7 @@ import {
   queryWatchedEpisodes, mutateMarkEpisodeWatched, mutateUnmarkEpisodeWatched,
   queryReadChapters, mutateMarkChapterRead, mutateUnmarkChapterRead,
   mutationCreateSession, mutationRefreshToken, mutationRequestPasswordReset, mutationResetPassword, mutationResendVerificationEmail,
-  mutationRegister, mutationLogout, queryCharactersAndStaffByAnimeID, queryUserAnimes, queryUserAnimeCount, queryUserDetails,
+  mutationRegister, mutationLogout, queryCharacterPageByAnimeID, queryUserAnimes, queryUserAnimeCount, queryUserDetails,
   queryUserWorks, queryUserWorkStatusCounts, queryUserAnimeStatusCounts
 } from "$lib/services/api/graphql/queries";
 
@@ -114,8 +114,16 @@ export const authenticatedRequest = async <T>(requestFn: (client: GraphQLClient)
 export const AuthenticatedClient = async () => {
   const config = await getConfig();
 
+  // In `vite dev` the browser goes through the same-origin proxy in
+  // vite.config.ts: the auth cookies on localhost belong to localhost, so a
+  // direct call to the remote gateway would go out without them.
+  const endpoint =
+    import.meta.env.DEV && typeof window !== 'undefined' && import.meta.env.MODE !== 'test'
+      ? new URL('/__gateway' + new URL(config.graphql_host).pathname, window.location.origin).toString()
+      : config.graphql_host;
+
   // @ts-ignore
-  return new GraphQLClient(config.graphql_host, {
+  return new GraphQLClient(endpoint, {
     // Only use HttpOnly cookies for auth - no Authorization header
     // For graphql-request, credentials should be passed at the top level
     credentials: 'include',
@@ -885,16 +893,35 @@ export const unmarkChapterRead = () => ({
   }
 })
 
-export const getCharactersAndStaffByAnimeID = (id: string) => ({
-  queryKey: ["charactersAndStaff", id],
+/** The cast sizes a request may ask for. Mirrors anime-api's pagination package. */
+export const CHARACTER_PAGE_SIZE = 24;
+
+/** The role filter the cast is asked for in; `ALL` is no filter. */
+export type CharacterRoleFilter = 'ALL' | 'MAIN' | 'SUPPORTING' | 'MINOR';
+
+/**
+ * One page of an anime's cast, already ordered by anime-api (main characters
+ * first, voice actors original cast first). Keyed on everything that changes
+ * the answer, so each role and page caches on its own.
+ */
+export const getCharacterPage = (
+  animeId: string,
+  role: CharacterRoleFilter = 'ALL',
+  page = 1,
+  perPage = CHARACTER_PAGE_SIZE,
+) => ({
+  queryKey: ['characterPage', animeId, role, page, perPage],
   queryFn: async () => {
     const client = await AuthenticatedClient();
-    const data = await client.request(queryCharactersAndStaffByAnimeID, {
-      animeId: id
-    })
-    return data.charactersAndStaffByAnimeId;
-  }
-})
+    const data = await client.request(queryCharacterPageByAnimeID, {
+      animeId,
+      role: role as any,
+      page,
+      perPage,
+    });
+    return data.characterPageByAnimeId;
+  },
+});
 
 
 // ── Follow graph ────────────────────────────────────────────────────────────

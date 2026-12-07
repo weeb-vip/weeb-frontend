@@ -213,14 +213,14 @@
   .blurb {
     margin: 10px 0 0;
     max-width: 62ch;
-    color: var(--weeb-fg-secondary, oklch(70% 0.01 270));
+    color: var(--weeb-fg-secondary, oklch(78% 0.01 270));
     font-size: 15px;
     line-height: 1.6;
   }
 
   .head-meta {
     margin: 12px 0 0;
-    color: var(--weeb-fg-muted, oklch(62% 0.01 270));
+    color: var(--weeb-fg-muted, oklch(66% 0.01 270));
     font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
@@ -238,7 +238,7 @@
     padding: 8px 12px;
     border: 1px solid var(--weeb-border, oklch(28% 0.015 275));
     border-radius: 8px;
-    color: var(--weeb-fg-secondary, oklch(70% 0.01 270));
+    color: var(--weeb-fg-secondary, oklch(78% 0.01 270));
     font-size: 14px;
     text-align: center;
     text-decoration: none;
@@ -260,7 +260,7 @@
 
   .gap {
     padding: 0 2px;
-    color: var(--weeb-fg-muted, oklch(62% 0.01 270));
+    color: var(--weeb-fg-muted, oklch(66% 0.01 270));
   }
 
   @media (max-width: 767px) {

@@ -27,11 +27,16 @@
 
   /* ── Foreground / text ── */
   --weeb-fg:             oklch(95% 0.005 265);
-  --weeb-fg-secondary:   oklch(70% 0.01 270);
+  /* Lifted from 70%: body copy (synopses, descriptions) is read at length, and
+     at 70% it sat dim next to key art. Most dark UIs set reading text at
+     75-80% lightness. */
+  --weeb-fg-secondary:   oklch(78% 0.01 270);
   /* Lifted from 55%: at 55% this measured 4.10:1 on the page ground and 3.88:1
      on elevated surfaces, so it could not reach WCAG AA anywhere in this
-     palette -- and it carries the sub-line on every poster card. */
-  --weeb-fg-muted:       oklch(62% 0.01 270);
+     palette -- and it carries the sub-line on every poster card. Then 62% to
+     66%, in step with the secondary lift, so the two stay distinct but
+     neither reads as disabled. */
+  --weeb-fg-muted:       oklch(66% 0.01 270);
 
   /* ── Accent (primary action) ──
      Moved from hue 280 to 298. At 280 the accent sat 5 degrees from the page

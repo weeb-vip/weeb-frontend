@@ -28,6 +28,7 @@
   <WorkStatusControl
     workId={row.entry?.workID}
     userWork={{ id: row.entry?.id, status: row.entry?.status }}
+    variant="compact"
   />
 {/snippet}
 

@@ -36,6 +36,9 @@ const PLATFORM_ICONS: Record<string, string> = {
 
 const GENERIC_ICON = '/assets/streams/generic.svg';
 
+/** How many logos a phone shows before the rest fold into a "+N" button. */
+export const PHONE_LOGO_LIMIT = 5;
+
 /**
  * The "watch on" row's gate and its lookups.
  *
@@ -68,6 +71,17 @@ export class StreamingPlatformsBloc {
 
   get enabled(): boolean {
     return this.#enabled;
+  }
+
+  /** The phone row's "+N" was pressed: every logo shows. */
+  #expanded = $state(false);
+
+  get expanded(): boolean {
+    return this.#expanded;
+  }
+
+  expand(): void {
+    this.#expanded = true;
   }
 
   /**

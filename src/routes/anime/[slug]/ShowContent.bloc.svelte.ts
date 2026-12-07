@@ -45,7 +45,12 @@ import {
   clampEpisodeCount,
   episodeTotal,
   firstStudio,
+  heroFacts,
   heroImageSources,
+  progressStatus,
+  progressView,
+  type ProgressView,
+  heroLinks,
   nextEpisodeChip,
   resolveShow,
   scheduleLabel,
@@ -70,7 +75,6 @@ export const NEWS_LIMIT = 5;
 export type ShowSourceAccessor = () => {
   animeId: string;
   ssrAnimeData: { anime?: any } | null;
-  ssrCharactersData: any;
   ssrError: unknown;
 };
 
@@ -231,7 +235,6 @@ type MutationView<TVariables> = {
 const EMPTY_SOURCE = () => ({
   animeId: '',
   ssrAnimeData: null,
-  ssrCharactersData: null,
   ssrError: null,
 });
 
@@ -317,7 +320,6 @@ export class ShowContentBloc {
   #stickyVisible = $state(false);
   #stickyHeight = $state(0);
   #tabBarHeight = $state(0);
-  #artLoaded = $state(false);
   #jstOpen = $state(false);
 
   constructor({
@@ -403,8 +405,19 @@ export class ShowContentBloc {
     this.#mark = fromStore(
       createMutation(
         {
-          mutationFn: (intent: WatchIntent) =>
-            this.#tracking.markEpisode(this.anime?.id ?? '', intent.episodeNumber, intent.watched),
+          mutationFn: async (intent: WatchIntent) => {
+            const before = this.anime;
+            const result = await this.#tracking.markEpisode(before?.id ?? '', intent.episodeNumber, intent.watched);
+            // The tick moves the count server-side; the status is the page's
+            // to move. Saved after the mark, carrying the count the mark left,
+            // so the row's own count is never written back over the ticks.
+            const watched = Math.max(0, (before?.userAnime?.episodes ?? 0) + (intent.watched ? 1 : -1));
+            const status = progressStatus(before?.userAnime?.status, watched, episodeTotal(before));
+            if (intent.watched && status && status !== before?.userAnime?.status) {
+              await this.#tracking.save(trackingInput(before, { status, episodes: watched }) as UserAnimeInput);
+            }
+            return result;
+          },
           // Both the episode list and the aggregate count move: list-service
           // derives userAnime.episodes from these rows, so the show's own query
           // is stale too.
@@ -504,10 +517,6 @@ export class ShowContentBloc {
     return this.#resolved.anime;
   }
 
-  get ssrCharactersData(): any {
-    return this.#source().ssrCharactersData;
-  }
-
   /** The cause, for the error banner's second line. Empty when there is nothing useful to say. */
   get errorDetail(): string {
     const { ssrError } = this.#source();
@@ -545,6 +554,11 @@ export class ShowContentBloc {
     return animeHref(this.anime, '/news');
   }
 
+  /** The full cast, server-rendered and paged. */
+  get castHref(): string {
+    return animeHref(this.anime, '/characters');
+  }
+
   get imageSources(): string[] {
     return this.#sources;
   }
@@ -560,14 +574,6 @@ export class ShowContentBloc {
     return first ? resizeCdnUrl(first, 1600) : '';
   }
 
-  get artLoaded(): boolean {
-    return this.#artLoaded;
-  }
-
-  artChosen(): void {
-    this.#artLoaded = true;
-  }
-
   get studio(): string | null {
     return firstStudio(this.anime?.studios);
   }
@@ -580,11 +586,39 @@ export class ShowContentBloc {
     return airingChip(this.anime);
   }
 
+  // ── The title hero ────────────────────────────────────────
+
+  /** Type · year · episodes · status · studio. */
+  get heroFacts(): string[] {
+    return heroFacts(this.anime, this.studio);
+  }
+
+  /** The series line under the title. */
+  get heroLinks(): { label: string; href: string }[] {
+    return heroLinks(this.anime);
+  }
+
+  /** Where "Read more" under the clamped synopsis goes. */
+  get synopsisHref(): string {
+    return `#${this.elementIdFor(SYNOPSIS)}`;
+  }
+
+  /** Where "Episode 1" goes, when there is an episode list to go to. */
+  get episodesHref(): string | null {
+    return this.showsEpisodes ? `#${this.elementIdFor(EPISODES)}` : null;
+  }
+
   // ── Sections ──────────────────────────────────────────────
 
 
+  /**
+   * Read through `newsEnabled`, which is true until the flag has answered: the
+   * flag is client-only, so the server render (and a visitor without a script)
+   * must get the stories, and the flag may only hide them afterwards. Reading
+   * the raw flag here rendered "No news yet" under a News tab counting eight.
+   */
   get news(): any[] {
-    return this.#newsEnabled ? (this.anime?.news ?? []) : [];
+    return this.newsEnabled ? (this.anime?.news ?? []) : [];
   }
 
   get episodes(): any[] {
@@ -790,11 +824,56 @@ export class ShowContentBloc {
     this.#save.current.mutate(trackingInput(this.anime, { score: Number(raw) }) as UserAnimeInput);
   }
 
+  /** A count typed into the progress field. Unreadable input reads as none. */
+  setEpisodes(raw: string): void {
+    const parsed = parseInt(raw, 10);
+    this.stepEpisodes((Number.isNaN(parsed) ? 0 : parsed) - this.watchedCount);
+  }
+
+  /** Which of the hero's progress states the viewer is in. */
+  get progressView(): ProgressView {
+    return progressView({
+      tracked: this.canTrack,
+      watched: this.watchedCount,
+      total: this.episodeTotal,
+      nextAiring: this.nextAiringNumber,
+    });
+  }
+
+  /**
+   * The episode the hero's button logs: the first one not ticked, which is
+   * the next in order for almost everyone, and fills a gap for anyone who
+   * skipped one. Before the ticks have loaded, the one after the count.
+   */
+  get nextToWatch(): number {
+    const ticked = this.#watchedNumbers;
+    if (!ticked) return this.watchedCount + 1;
+    let next = 1;
+    while (ticked.has(next)) next += 1;
+    return next;
+  }
+
+  /** The next episode to air, while it has not: what a caught-up viewer waits for. */
+  get nextAiringNumber(): number | null {
+    if (!this.hasSchedule || this.aired) return null;
+    const number = Number(this.episodeNumber);
+    return number > 0 ? number : null;
+  }
+
+  /** The hero's one button: tick the next episode, the same write the list makes. */
+  logNext(): void {
+    if (!this.canTrack || this.pending) return;
+    this.markEpisode({ episodeNumber: this.nextToWatch, watched: true });
+  }
+
   stepEpisodes(delta: number): void {
     if (!this.canTrack) return;
     const next = clampEpisodeCount(this.watchedCount, delta, this.episodeTotal);
     if (next === this.watchedCount) return;
-    this.#save.current.mutate(trackingInput(this.anime, { episodes: next }) as UserAnimeInput);
+    const status = delta > 0 ? progressStatus(this.anime?.userAnime?.status, next, this.episodeTotal) : null;
+    this.#save.current.mutate(
+      trackingInput(this.anime, { episodes: next, ...(status ? { status } : {}) }) as UserAnimeInput,
+    );
   }
 
   markEpisode(intent: WatchIntent): void {

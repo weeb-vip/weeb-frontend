@@ -79,7 +79,7 @@ describe('ChapterProgress (rendering)', () => {
     it('prints no total, and no bar, for a work whose length was never recorded', () => {
       const { container } = mount(makeBloc({ work: server({ chapters: 12 }, null).accessor }));
 
-      expect(container.querySelector('.cp-sep')).toBeNull();
+      expect(container.querySelector('.ps-sep')).toBeNull();
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
@@ -106,7 +106,7 @@ describe('ChapterProgress (rendering)', () => {
 
       // 25%, as a 0-1 factor for `scaleX`. That the fill is a quarter of the
       // track wide is layout, which jsdom does not do.
-      expect(container.querySelector('.cp-fill')).toHaveAttribute(
+      expect(container.querySelector('.ps-fill')).toHaveAttribute(
         'style',
         expect.stringContaining('--p: 0.25')
       );

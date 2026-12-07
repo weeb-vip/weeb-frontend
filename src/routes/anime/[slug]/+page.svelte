@@ -14,15 +14,18 @@
   import ErrorBanner from '$lib/components/primitives/ErrorBanner';
   import RelatedAnime from '$lib/components/show/RelatedAnime';
   import ShowContentSkeleton from '$lib/components/show/ShowContentSkeleton';
-  import ShowHero from '$lib/components/show/ShowHero';
   import ShowInformation from '$lib/components/show/ShowInformation';
-  import ShowQuickInfo from '$lib/components/show/ShowQuickInfo';
+  import OverviewSplit from '$lib/components/show/OverviewSplit';
   import ShowSchedulePanel from '$lib/components/show/ShowSchedulePanel';
   import ShowSection from '$lib/components/show/ShowSection';
   import ShowSectionNav from '$lib/components/show/ShowSectionNav';
   import ShowStickyHeader from '$lib/components/show/ShowStickyHeader';
   import ShowSynopsis from '$lib/components/show/ShowSynopsis';
-  import { ShowContentBloc, NEWS_LIMIT } from './ShowContent.bloc.svelte';
+  import StreamingPlatforms from '$lib/components/show/StreamingPlatforms';
+  import TitleHero from '$lib/components/show/TitleHero';
+  import AnimeActions from '$lib/components/tracking/AnimeActions';
+  import HeroProgress from '$lib/components/tracking/HeroProgress';
+  import { GetImageFromAnime } from '$lib/services/utils';  import { ShowContentBloc, NEWS_LIMIT } from './ShowContent.bloc.svelte';
 
   /**
    * The anime detail page.
@@ -62,7 +65,6 @@
         source: () => ({
           animeId: forAnime,
           ssrAnimeData: data.ssrAnimeData ?? null,
-          ssrCharactersData: data.ssrCharactersData ?? null,
           ssrError: data.ssrError ?? null,
         }),
       })
@@ -107,7 +109,7 @@
   ]);
 
   const heroPreload = $derived(firstCandidate(bloc?.imageSources ?? [], 1600));
-  // The identity panel's poster, keyed by id at the CDN root as ShowIdentityPanel asks for it.
+  // TitleHero's cover, keyed by id at the CDN root as GetImageFromAnime builds it.
   const posterPreload = $derived(bloc?.anime?.id ? (orderedSources([], bloc.anime.id, '', 300)[0] ?? null) : null);
 </script>
 
@@ -175,33 +177,50 @@
       bind:height={stickyHeight}
     />
 
-    <ShowHero
-      {anime}
+    <!-- An airing show keeps its schedule card beside the title. Anything
+         else has no side column, and the title and pitch take the width. -->
+    <TitleHero
+      ariaLabel="{bloc.title} overview"
+      transitionId={anime.id}
+      art={bloc.imageSources}
+      cover={GetImageFromAnime(anime)}
+      eyebrow={bloc.seasonText}
+      eyebrowHref={bloc.seriesLink}
       title={bloc.title}
-      seasonText={bloc.seasonText}
-      seriesLink={bloc.seriesLink}
-      studio={bloc.studio}
-      imageSources={bloc.imageSources}
-      loaded={bloc.artLoaded}
-      onArtChosen={() => bloc.artChosen()}
+      nativeTitle={anime.titleJp && anime.titleJp !== bloc.title ? anime.titleJp : null}
+      links={bloc.heroLinks}
+      score={anime.rating}
+      rank={anime.ranking}
+      facts={bloc.heroFacts}
+      genres={anime.tags}
+      synopsis={anime.description}
+      synopsisHref={bloc.synopsisHref}
       aside={bloc.hasSchedule ? schedule : undefined}
-    />
-
-    <ShowQuickInfo
-      {anime}
-      airingLabel={bloc.airing.label}
-      airing={bloc.airing.airing}
-      studio={bloc.studio}
-      episodeCount={bloc.episodes.length}
-      nextChip={bloc.nextChip}
-      canTrack={bloc.canTrack}
-      pending={bloc.pending}
-      score={bloc.score}
-      watched={bloc.watchedCount}
-      total={bloc.episodeTotal}
-      onScore={(value) => bloc.setScore(value)}
-      onStep={(delta) => bloc.stepEpisodes(delta)}
-    />
+    >
+      {#snippet action()}
+        <AnimeActions {anime} variant="primary" />
+      {/snippet}
+      {#snippet secondary()}
+        <!-- Progress beside the status, for a show on the viewer's list. The
+             episode list below is where the ticks are seen and fixed. -->
+        <HeroProgress
+          view={bloc.progressView}
+          watched={bloc.watchedCount}
+          total={bloc.episodeTotal}
+          next={bloc.nextToWatch}
+          nextAiring={bloc.nextAiringNumber}
+          countdown={bloc.countdown}
+          score={bloc.score}
+          busy={bloc.pending}
+          episodesHref={bloc.episodesHref}
+          onLog={() => bloc.logNext()}
+          onScore={(raw) => bloc.setScore(raw)}
+        />
+      {/snippet}
+      {#snippet platforms()}
+        <StreamingPlatforms platforms={anime.streamingPlatforms} inline />
+      {/snippet}
+    </TitleHero>
 
     <ShowSectionNav
       sections={bloc.sections}
@@ -213,9 +232,18 @@
 
     <main class="main-content">
       <div class="content-single">
-        <ShowSection id={bloc.elementIdFor(bloc.sectionIds.SYNOPSIS)} heading="Synopsis">
-          <ShowSynopsis description={anime.description} />
-        </ShowSection>
+        <OverviewSplit>
+          {#snippet main()}
+            <ShowSection id={bloc.elementIdFor(bloc.sectionIds.SYNOPSIS)} heading="Synopsis">
+              <ShowSynopsis description={anime.description} />
+            </ShowSection>
+          {/snippet}
+          {#snippet side()}
+            <ShowSection id="show-section-information" heading="Information">
+              <ShowInformation {anime} />
+            </ShowSection>
+          {/snippet}
+        </OverviewSplit>
 
         <!-- News sits directly under the synopsis because it is the only part
              of this page that changes after the first visit. Capped at the
@@ -240,7 +268,7 @@
         {/if}
 
         <ShowSection id={bloc.elementIdFor(bloc.sectionIds.CHARACTERS)} heading="Characters & Staff">
-          <CharactersWithStaff animeId={anime.id} ssrCharactersData={bloc.ssrCharactersData} />
+          <CharactersWithStaff animeId={anime.id} castHref={bloc.castHref} />
         </ShowSection>
 
         <!-- Other entries in the same series: a way onward through the
@@ -255,9 +283,6 @@
           </ShowSection>
         {/if}
 
-        <ShowSection id="show-section-information" heading="Information">
-          <ShowInformation {anime} />
-        </ShowSection>
       </div>
 
       <footer class="show-footer">

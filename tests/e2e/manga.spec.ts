@@ -61,10 +61,10 @@ test('a work page renders its title and adaptations section', async ({ page }) =
   await page.goto(workHref!);
   await waitForShowPage(page);
 
-  // h1.hero-title specifically, not any h1: the error state renders an h1 too
+  // h1.th-title specifically, not any h1: the error state renders an h1 too
   // ("This page could not load"), so a bare h1 assertion passes on the exact
   // failure this is meant to catch.
-  await expect(page.locator('h1.hero-title')).toBeVisible();
+  await expect(page.locator('h1.th-title')).toBeVisible();
 
   // The adaptations section is always present, adapted or not -- most works
   // were never adapted, and the page says so rather than dropping the section.

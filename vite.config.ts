@@ -2,8 +2,39 @@
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
+import { readFileSync } from 'node:fs';
+
+const appConfigName = process.env.APP_CONFIG || process.env.NODE_ENV || 'development';
+
+/**
+ * Dev only: the browser's GraphQL calls go to same-origin `/__gateway`, which
+ * forwards them to the configured gateway. Auth is cookie-only, and on
+ * localhost the cookies belong to localhost, so a direct call to the staging
+ * gateway goes out unauthenticated and every write fails with "access denied".
+ * Through the proxy the request carries the localhost cookies, the same way the
+ * server render forwards them. `AuthenticatedClient` opts in under `DEV`.
+ */
+function devGatewayProxy() {
+  try {
+    const config = JSON.parse(
+      readFileSync(`src/config/static/${appConfigName}/index.json`, 'utf8')
+    );
+    const gateway = new URL(config.graphql_host);
+    return {
+      '/__gateway': {
+        target: gateway.origin,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path: string) => path.replace(/^\/__gateway/, '')
+      }
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 export default defineConfig({
+  server: { proxy: devGatewayProxy() },
   define: {
     __APP_VERSION__: JSON.stringify(process.env.VITE_APP_VERSION || 'dev'),
     __ENABLE_DEV_FEATURES__: process.env.NODE_ENV === 'development',
@@ -16,7 +47,7 @@ export default defineConfig({
     viteStaticCopy({
       targets: [
         {
-          src: `src/config/static/${process.env.APP_CONFIG || process.env.NODE_ENV || 'development'}/index.json`,
+          src: `src/config/static/${appConfigName}/index.json`,
           dest: '',
           rename: 'config.json'
         }

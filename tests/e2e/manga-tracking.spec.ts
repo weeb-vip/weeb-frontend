@@ -10,7 +10,7 @@ import { waitForShowPage } from './helpers';
   cheaper as one test than as four.
 
   The reloads are the point. Both bugs this covers were invisible without them:
-  the control reported "Not tracking" immediately after a successful write, and
+  the control reported the work as untracked immediately after a successful write, and
   the page's data never refreshed because it is server-loaded and invalidating
   the query cache does nothing for it. A test that only checked the mutation
   response would have passed while the UI lied.
@@ -28,90 +28,106 @@ async function findWork(page: Page): Promise<string | null> {
   return null;
 }
 
-function statusControl(page: Page) {
-  return page.locator('.wv-select-trigger').first();
+/** The "Add to List" button, shown while the work is not on a shelf. */
+function addButton(page: Page) {
+  return page.locator('.th-action').getByRole('button', { name: 'Add to List' });
+}
+
+/** The status menu's trigger, shown once the work is on a shelf. */
+function statusTrigger(page: Page) {
+  return page.locator('.th-action .asd-btn').first();
+}
+
+function graphqlOp(page: Page, op: string) {
+  return page.waitForResponse(
+    (r) => r.url().includes('graphql') && (r.request().postData() || '').includes(op),
+    { timeout: 30000 },
+  );
 }
 
 /**
- * Open the status menu and pick an option.
+ * Open the status menu and pick a row by its text.
  *
  * Waits for the menu rather than trusting the click: the control is interactive
  * only once the page has hydrated, and a click that lands before then does
  * nothing at all -- which surfaces later as a mutation that never fires, with
  * nothing pointing at the real cause.
  */
-async function chooseStatus(page: Page, option: string) {
-  const trigger = statusControl(page);
+async function chooseFromMenu(page: Page, row: string) {
+  const trigger = statusTrigger(page);
   await expect(trigger).toBeVisible({ timeout: 20000 });
 
-  const menu = page.locator('.wv-select-menu');
+  const menu = page.locator('.asd-menu');
   await expect(async () => {
     await trigger.click();
     await expect(menu).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 30000 });
 
-  await menu.getByRole('option', { name: option, exact: true }).click();
+  await menu.getByRole('button', { name: row, exact: true }).click();
   await expect(menu).toHaveCount(0, { timeout: 10000 });
+}
+
+/** Click "Add to List" once the page is live, and return the AddWork answer. */
+async function addToList(page: Page) {
+  const added = graphqlOp(page, 'AddWork');
+  await expect(async () => {
+    await addButton(page).click();
+    await expect(statusTrigger(page)).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 30000 });
+  return (await added).json();
 }
 
 test.describe('Manga tracking (logged in)', () => {
   test.describe.configure({ mode: 'serial' });
   test.setTimeout(180000);
 
-  test('a reader can set a status, and it survives a reload', async ({ page }) => {
+  test('a reader can add a work, move it, and it survives a reload', async ({ page }) => {
     const workHref = await findWork(page);
     test.skip(workHref === null, 'no seeded work is in the read store yet');
-
 
     await page.goto(workHref!, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await waitForShowPage(page);
 
-    await expect(statusControl(page)).toBeVisible({ timeout: 20000 });
     // The account is shared by the specs on this worker; a previous one may
-    // have left the work on a shelf. Start from "not tracking" either way.
-    if (!/not tracking/i.test((await statusControl(page).innerText()) ?? '')) {
-      const cleared = page.waitForResponse(
-        (r) => r.url().includes('graphql') && (r.request().postData() || '').includes('DeleteWork'),
-        { timeout: 30000 },
-      );
-      await chooseStatus(page, 'Not tracking');
+    // have left the work on a shelf. Start from "not tracked" either way.
+    await expect(addButton(page).or(statusTrigger(page))).toBeVisible({ timeout: 20000 });
+    if (await statusTrigger(page).isVisible()) {
+      const cleared = graphqlOp(page, 'DeleteWork');
+      await chooseFromMenu(page, 'Remove from list');
       await cleared;
     }
-    await expect(statusControl(page)).toHaveText(/not tracking/i, { timeout: 15000 });
+    await expect(addButton(page)).toBeVisible({ timeout: 15000 });
 
-    // --- set it ---
-    const added = page.waitForResponse(
-      (r) => r.url().includes('graphql') && (r.request().postData() || '').includes('AddWork'),
-      { timeout: 30000 },
-    );
-    await chooseStatus(page, 'Reading');
-    const addBody = await (await added).json();
+    // --- add it: the same first step as an anime, onto Plan to Read ---
+    const addBody = await addToList(page);
     expect(addBody.data?.AddWork?.id).toBeTruthy();
-    expect(addBody.data?.AddWork?.status).toBe('READING');
+    expect(addBody.data?.AddWork?.status).toBe('PLANTOREAD');
+    await expect(statusTrigger(page)).toHaveText(/plan to read/i, { timeout: 15000 });
+
+    // --- move it ---
+    const moved = graphqlOp(page, 'AddWork');
+    await chooseFromMenu(page, 'Reading');
+    expect((await (await moved).json()).data?.AddWork?.status).toBe('READING');
 
     // The control must show the choice without waiting for a reload. It used to
     // revert here while the row existed in the database.
-    await expect(statusControl(page)).toHaveText(/reading/i, { timeout: 15000 });
+    await expect(statusTrigger(page)).toHaveText(/reading/i, { timeout: 15000 });
 
     // --- and it is really stored ---
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForShowPage(page);
-    await expect(statusControl(page)).toHaveText(/reading/i, { timeout: 20000 });
+    await expect(statusTrigger(page)).toHaveText(/reading/i, { timeout: 20000 });
 
     // --- take it off again ---
-    const removed = page.waitForResponse(
-      (r) => r.url().includes('graphql') && (r.request().postData() || '').includes('DeleteWork'),
-      { timeout: 30000 },
-    );
-    await chooseStatus(page, 'Not tracking');
-    const removeBody = await (await removed).json();
-    expect(removeBody.data?.DeleteWork).toBe(true);
+    const removed = graphqlOp(page, 'DeleteWork');
+    await chooseFromMenu(page, 'Remove from list');
+    expect((await (await removed).json()).data?.DeleteWork).toBe(true);
 
-    await expect(statusControl(page)).toHaveText(/not tracking/i, { timeout: 15000 });
+    await expect(addButton(page)).toBeVisible({ timeout: 15000 });
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForShowPage(page);
-    await expect(statusControl(page)).toHaveText(/not tracking/i, { timeout: 20000 });
+    await expect(addButton(page)).toBeVisible({ timeout: 20000 });
   });
 });
 
@@ -120,7 +136,7 @@ test.describe('Manga tracking (logged in)', () => {
 test.describe('signed out', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test('the status control is present but inert when signed out', async ({ page }) => {
+  test('the Add to List button is offered when signed out', async ({ page }) => {
     const workHref = await findWork(page);
     test.skip(workHref === null, 'no seeded work is in the read store yet');
 
@@ -131,7 +147,6 @@ test.describe('signed out', () => {
     // not always do: the Work entity reference panicked in list-service and took
     // the whole page query down with it. The control rendering at all is the
     // guard on that.
-    await expect(statusControl(page)).toBeVisible({ timeout: 20000 });
-    await expect(statusControl(page)).toHaveText(/not tracking/i);
+    await expect(addButton(page)).toBeVisible({ timeout: 20000 });
   });
 });

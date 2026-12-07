@@ -67,8 +67,11 @@ test.describe('Homepage manga row', () => {
     await card.click();
 
     await page.waitForURL(`**${href}`, { timeout: 30000 });
-    // The work page renders a status control whether or not anyone is signed
-    // in, so it is the cheapest proof the page really loaded.
-    await expect(page.locator('.wv-select-trigger').first()).toBeVisible({ timeout: 20000 });
+    // The work page always renders its list control -- "Add to List" for a
+    // visitor, the status menu once tracked -- so it is the cheapest proof the
+    // page really loaded.
+    await expect(
+      page.locator('.th-action').getByRole('button', { name: /Add to List|Plan to Read|Reading|Completed|On Hold|Dropped/ }).first(),
+    ).toBeVisible({ timeout: 20000 });
   });
 });

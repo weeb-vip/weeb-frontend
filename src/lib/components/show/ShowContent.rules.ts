@@ -210,7 +210,10 @@ export function episodeTotal(anime: any): number | null {
  * A tracking write carries the whole row. A score-only or episodes-only write
  * would blank the status the viewer already set, because the mutation replaces.
  */
-export function trackingInput(anime: any, overrides: { score?: number; episodes?: number }) {
+export function trackingInput(
+  anime: any,
+  overrides: { score?: number; episodes?: number; status?: string },
+) {
   return {
     animeID: anime?.id,
     status: anime?.userAnime?.status ?? undefined,
@@ -218,6 +221,54 @@ export function trackingInput(anime: any, overrides: { score?: number; episodes?
     episodes: anime?.userAnime?.episodes ?? 0,
     ...overrides,
   };
+}
+
+/**
+ * The status logging progress implies. Watching an episode of something you
+ * planned, paused or dropped means you are watching it; watching the last one
+ * means you finished it. Anything else -- including a step back -- leaves the
+ * status the viewer chose alone. The API does neither, so the page does both,
+ * the same way whether the episode was logged in the hero or ticked in the list.
+ */
+export function progressStatus(status: string | null | undefined, watched: number, total: number | null): string | null {
+  if (!status) return status ?? null;
+  if (total && watched >= total && status !== 'COMPLETED') return 'COMPLETED';
+  if (watched > 0 && (status === 'PLANTOWATCH' || status === 'ONHOLD' || status === 'DROPPED')) {
+    return 'WATCHING';
+  }
+  return status;
+}
+
+/** What the hero's progress control offers, by where the viewer is in the show. */
+export type ProgressView =
+  /** Not on the list: nothing to show. */
+  | 'none'
+  /** On the list, nothing watched: one button, the first episode. */
+  | 'start'
+  /** Somewhere in the middle: the count and the next episode. */
+  | 'log'
+  /** Watched everything that has aired; the next one is still to come. */
+  | 'caught-up'
+  /** Watched it all. */
+  | 'done';
+
+export function progressView({
+  tracked,
+  watched,
+  total,
+  nextAiring,
+}: {
+  tracked: boolean;
+  watched: number;
+  total: number | null;
+  /** The number of the next episode to air, when the show is still airing. */
+  nextAiring: number | null;
+}): ProgressView {
+  if (!tracked) return 'none';
+  if (total && watched >= total) return 'done';
+  if (nextAiring && watched + 1 >= nextAiring) return 'caught-up';
+  if (watched === 0) return 'start';
+  return 'log';
 }
 
 /**
@@ -307,4 +358,96 @@ export function heroImageSources(animeId: string | null | undefined, imageUrl: (
 export function licensorList(licensors: unknown): string | null {
   if (Array.isArray(licensors)) return licensors.join(', ');
   return (licensors as string | null | undefined) ?? null;
+}
+
+// ── The title hero ──────────────────────────────────────────
+
+/**
+ * One episode's runtime in minutes, from MyAnimeList's prose: "24 min. per
+ * ep.", "47 min.", "1 hr. 44 min.", "2 hr.". Null when there is no number to
+ * read. Hours count -- the shared parser takes the first number it sees and
+ * reads a 104-minute film as one minute.
+ */
+export function runtimeMinutes(duration: string | null | undefined): number | null {
+  if (!duration) return null;
+  const hours = /(\d+)\s*h/i.exec(duration);
+  const minutes = /(\d+)\s*m/i.exec(duration);
+  if (!hours && !minutes) return null;
+  const total = (hours ? Number(hours[1]) * 60 : 0) + (minutes ? Number(minutes[1]) : 0);
+  return total > 0 ? total : null;
+}
+
+/** "24m", "1h 44m", "2h". */
+export function formatRuntime(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+/**
+ * Time to finish, rounded the way a person would say it: "~11h" for a series,
+ * "~45m" for something shorter than an hour.
+ */
+export function formatTotalTime(minutes: number): string {
+  return minutes < 60 ? `~${minutes}m` : `~${Math.round(minutes / 60)}h`;
+}
+
+/**
+ * The facts line under the title: format, year, length, status, studio. Each
+ * one a separate item so the line wraps between them, never inside one.
+ */
+export function heroFacts(anime: any, studio: string | null): string[] {
+  if (!anime) return [];
+  const year = anime.startDate ? new Date(anime.startDate).getUTCFullYear() : NaN;
+  return [
+    anime.type || null,
+    Number.isFinite(year) && year > 1900 ? String(year) : null,
+    ...lengthFacts(anime),
+    airingChip(anime).label,
+    studio,
+  ].filter((fact): fact is string => Boolean(fact));
+}
+
+/**
+ * How long it is, for the facts line: "28 ep × 24m" and "~11h total" for a
+ * series, the runtime alone for a film. These were the "Start watching" card's
+ * three figures; the card is gone, and how long a show takes is what someone
+ * deciding whether to start it wants next to its year and format.
+ */
+export function lengthFacts(anime: any): string[] {
+  const total = episodeTotal(anime);
+  const each = runtimeMinutes(anime?.duration);
+  if (total === 1 || (!total && each)) return each ? [formatRuntime(each)] : [];
+  if (!total) return [];
+  if (!each) return [`${total} ep`];
+  return [`${total} ep × ${formatRuntime(each)}`, `${formatTotalTime(total * each)} total`];
+}
+
+/** The series line: what this adapts, when we know it. */
+export function heroLinks(anime: any): { label: string; href: string }[] {
+  const work = anime?.sourceWork;
+  if (!work?.urlSlug) return [];
+  const kind = String(work.type || 'manga')
+    .toLowerCase()
+    .replace(/_/g, ' ');
+  return [{ label: `Based on the ${kind} →`, href: `/manga/${work.urlSlug}` }];
+}
+
+/**
+ * "Start watching": how much there is and how long it takes. A single-episode
+ * title (a film) shows its runtime only -- "1 episode, 1h 44m each" says the
+ * same thing twice.
+ */
+export function startStats(anime: any): { value: string; label: string }[] {
+  const total = episodeTotal(anime);
+  const each = runtimeMinutes(anime?.duration);
+  if (total === 1 || (!total && each)) {
+    return each ? [{ value: formatRuntime(each), label: 'runtime' }] : [];
+  }
+  const stats: { value: string; label: string }[] = [];
+  if (total) stats.push({ value: String(total), label: 'episodes' });
+  if (each) stats.push({ value: formatRuntime(each), label: 'each' });
+  if (total && each) stats.push({ value: formatTotalTime(total * each), label: 'to finish' });
+  return stats;
 }

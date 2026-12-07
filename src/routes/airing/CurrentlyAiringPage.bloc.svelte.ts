@@ -89,8 +89,17 @@ export function browserLocalZone(): string {
   }
 }
 
-/** What the view knows before the bloc exists: the loader's payload. */
-export type AiringAccessor = () => { ssrData: { currentlyAiring?: AiringShow[] | null } | null };
+type AiringPayload = { currentlyAiring?: AiringShow[] | null };
+
+/**
+ * What the view knows before the bloc exists: the loader's payload. `ssrData`
+ * is the first screen (the coming week); `fullSchedule`, when the loader
+ * streams it, is the whole two-month window arriving later.
+ */
+export type AiringAccessor = () => {
+  ssrData: AiringPayload | null;
+  fullSchedule?: Promise<AiringPayload | null> | null;
+};
 
 export interface CurrentlyAiringDeps {
   source?: AiringAccessor;
@@ -192,11 +201,12 @@ export class CurrentlyAiringPageBloc {
     this.#calYear = start.getFullYear();
     this.#calMonth = start.getMonth();
 
-    const { ssrData } = source();
+    const { ssrData, fullSchedule } = source();
+    const options = airing(this.#rangeStart, this.#rangeEnd, undefined, 100);
     this.#query = fromStore(
       createQuery(
         {
-          ...airing(this.#rangeStart, this.#rangeEnd, undefined, 100),
+          ...options,
           initialData: ssrData ?? undefined,
           refetchOnWindowFocus: false,
           refetchOnMount: false,
@@ -205,6 +215,15 @@ export class CurrentlyAiringPageBloc {
         queryClient,
       ),
     );
+
+    // The page opens on the week the loader awaited. The full window streams
+    // in behind it and replaces it in the same query, so the later days and
+    // the calendar fill in without a second request from the browser.
+    fullSchedule
+      ?.then((full) => {
+        if (full?.currentlyAiring) queryClient.setQueryData(options.queryKey, full);
+      })
+      .catch(() => {});
   }
 
   /** Starts the shared clock. Returns the teardown. */

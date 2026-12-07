@@ -1,4 +1,6 @@
 import { fromStore, type Readable } from 'svelte/store';
+import { formatDateUTC } from '$lib/services/utils';
+import { presentRows, type InfoRow } from '$lib/components/show/InfoList';
 import { preferencesStore, getAnimeTitle, type TitleLanguage } from '$lib/stores/preferences';
 import { getSafeImageUrl } from '$lib/utils/image';
 import { readableWorkType, workYear } from '$lib/utils/workDisplay';
@@ -105,6 +107,54 @@ export function factsFor(work: Work | null): WorkFact[] {
     { label: 'Score', value: work.score != null ? Number(work.score).toFixed(2) : null },
     { label: 'Ranked', value: work.ranking != null ? `#${grouped(work.ranking)}` : null },
   ].filter((fact): fact is WorkFact => fact.value !== null && fact.value !== undefined);
+}
+
+/**
+ * How long it is, for the facts line: "10 vol", "95 ch". The reading twin of
+ * the anime page's "28 ep × 24m". A running series usually has no count yet,
+ * and then there is nothing to say rather than a zero.
+ */
+export function lengthFacts(work: Work | null): string[] {
+  const out: string[] = [];
+  if (work?.volumes) out.push(`${grouped(work.volumes)} vol`);
+  if (work?.chapters) out.push(`${grouped(work.chapters)} ch`);
+  return out;
+}
+
+/** The context card's publishing state: the word, its dot, and one line under it. */
+export interface PublishingState {
+  headline: string;
+  dot: string;
+  note: string;
+}
+
+/**
+ * "Ongoing" in green, "Finished" in the accent, anything else muted. MyAnimeList
+ * says "Publishing" for a running series; a reader says "Ongoing".
+ */
+export function publishingState(work: Work | null): PublishingState | null {
+  if (!work?.status) return null;
+  const status = work.status.toLowerCase();
+  const start = workYear(work.publishedFrom);
+  const where = work.serialization ? ` in ${work.serialization}` : '';
+
+  if (status.includes('publish')) {
+    return {
+      headline: 'Ongoing',
+      dot: 'var(--weeb-green)',
+      note: start ? `Since ${start}${where}` : where.trim(),
+    };
+  }
+  if (status.includes('finish')) {
+    const end = workYear(work.publishedTo);
+    const span = start && end && end !== start ? `${start} – ${end}` : start;
+    return {
+      headline: 'Finished',
+      dot: 'var(--weeb-accent)',
+      note: span ? `Ran ${span}${where}` : where.trim(),
+    };
+  }
+  return { headline: work.status, dot: 'var(--weeb-fg-muted)', note: where.trim() };
 }
 
 /**
@@ -242,8 +292,79 @@ export class MangaContentBloc {
     return out;
   }
 
+  /**
+   * The Information list beside the synopsis: credits, length, when it ran,
+   * and what else it is called. Rows with no value are dropped, not blanked.
+   */
+  get information(): InfoRow[] {
+    const work = this.work;
+    if (!work) return [];
+    const count = (n: number | null | undefined) => (n ? n.toLocaleString('en-US') : '');
+    return presentRows([
+      ...this.credits,
+      { label: 'Volumes', value: count(work.volumes) },
+      { label: 'Chapters', value: count(work.chapters) },
+      work.publishedFrom && {
+        label: 'Published',
+        value: `${formatDateUTC(work.publishedFrom, 'Unknown')} – ${formatDateUTC(work.publishedTo, 'Ongoing')}`,
+      },
+      { label: 'Japanese', value: this.japaneseTitle ?? '', lang: 'ja' },
+      { label: 'Synonyms', value: ((work.titleSynonyms ?? []) as string[]).join(', ') },
+    ]);
+  }
+
   get facts(): WorkFact[] {
     return factsFor(this.work);
+  }
+
+  // ── The title hero ────────────────────────────────────────
+
+  /** Years · length · authors. The type is the eyebrow. */
+  get heroFacts(): string[] {
+    const authors = (this.work?.authors ?? []) as string[];
+    return [
+      this.publishedRange,
+      ...lengthFacts(this.work),
+      authors.length > 0 ? authors.join(' & ') : null,
+    ].filter((fact): fact is string => Boolean(fact));
+  }
+
+  /** The series line: the way into the adaptations, when there are any. */
+  get heroLinks(): { label: string; href: string }[] {
+    const count = this.adaptations.length;
+    if (count === 0) return [];
+    return [
+      {
+        label: count === 1 ? 'Adapted as anime →' : `Adapted as anime: ${count} entries →`,
+        href: '#adaptations-heading',
+      },
+    ];
+  }
+
+  /** The audience, as the one genre-like tag a work carries. */
+  get heroGenres(): string[] {
+    return this.work?.demographic ? [this.work.demographic] : [];
+  }
+
+  get score(): string | null {
+    const score = this.work?.score;
+    return score != null ? Number(score).toFixed(2) : null;
+  }
+
+  get rank(): number | null {
+    return this.work?.ranking ?? null;
+  }
+
+  get publishing(): PublishingState | null {
+    return publishingState(this.work);
+  }
+
+  /**
+   * Still publishing: the only case the hero keeps its right-hand card, as the
+   * anime page keeps one only for a show still airing.
+   */
+  get isOngoing(): boolean {
+    return this.publishing?.headline === 'Ongoing';
   }
 
   get synopsis(): string | null {

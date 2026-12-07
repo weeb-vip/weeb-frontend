@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { reactiveScope } from '../../__tests__/reactive-scope.svelte';
 import { QueryClient } from '@tanstack/svelte-query';
+import { readable } from 'svelte/store';
 import { WorkStatus } from '../../../../gql/graphql';
 import {
   NOT_TRACKING,
+  READING_STATUS_OPTIONS,
   WORK_STATUS_OPTIONS,
   WorkStatusControlBloc,
   authAware,
@@ -300,5 +302,75 @@ describe('WorkStatusControlBloc', () => {
 
   it('exposes the option list the view renders', () => {
     expect(makeBloc().options).toBe(WORK_STATUS_OPTIONS);
+  });
+
+  describe('Add to List', () => {
+    const signedIn = readable({ isLoggedIn: true, isAuthInitialized: true });
+    const signedOut = readable({ isLoggedIn: false, isAuthInitialized: true });
+
+    it('reads as tracked only while the work has a status', () => {
+      expect(makeBloc({ work: server(null).accessor }).isTracked).toBe(false);
+      expect(makeBloc({ work: server({ status: WorkStatus.Dropped }).accessor }).isTracked).toBe(true);
+    });
+
+    it('puts the work on Plan to Read, and turns into the menu straight away', async () => {
+      const setStatus = vi.fn(async () => undefined);
+      const bloc = makeBloc({
+        work: server(null).accessor,
+        tracking: { setStatus, untrack: vi.fn() },
+        auth: signedIn
+      });
+
+      bloc.addToList();
+
+      expect(bloc.isTracked).toBe(true);
+      expect(bloc.status).toBe(WorkStatus.Plantoread);
+      await settle();
+      expect(setStatus).toHaveBeenCalledWith('w1', WorkStatus.Plantoread);
+    });
+
+    it('asks a signed-out reader to log in, and adds once they have', async () => {
+      const setStatus = vi.fn(async () => undefined);
+      const requireAuth = vi.fn();
+      const bloc = makeBloc({
+        work: server(null).accessor,
+        tracking: { setStatus, untrack: vi.fn() },
+        auth: signedOut,
+        loginPrompt: { requireAuth }
+      });
+
+      bloc.addToList();
+
+      expect(bloc.isTracked).toBe(false);
+      expect(requireAuth).toHaveBeenCalledTimes(1);
+      requireAuth.mock.calls[0][0].onAuthed();
+      await settle();
+      expect(setStatus).toHaveBeenCalledWith('w1', WorkStatus.Plantoread);
+    });
+
+    it('does not gate before auth has resolved', async () => {
+      const setStatus = vi.fn(async () => undefined);
+      const requireAuth = vi.fn();
+      const bloc = makeBloc({
+        work: server(null).accessor,
+        tracking: { setStatus, untrack: vi.fn() },
+        auth: readable({ isLoggedIn: false, isAuthInitialized: false }),
+        loginPrompt: { requireAuth }
+      });
+
+      bloc.addToList();
+      await settle();
+
+      expect(requireAuth).not.toHaveBeenCalled();
+      expect(setStatus).toHaveBeenCalled();
+    });
+
+    it('offers every reading status in the menu, plan-to last like the anime one', () => {
+      const values = READING_STATUS_OPTIONS.map((o) => o.value);
+
+      expect(new Set(values)).toEqual(new Set(Object.values(WorkStatus)));
+      expect(values.at(-1)).toBe(WorkStatus.Plantoread);
+      expect(makeBloc().readingOptions).toBe(READING_STATUS_OPTIONS);
+    });
   });
 });

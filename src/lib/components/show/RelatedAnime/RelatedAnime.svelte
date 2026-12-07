@@ -4,6 +4,7 @@
   import SectionHeader from '$lib/components/primitives/SectionHeader';
   import { getYearUTC, seasonLabel, seriesLinkFor } from '$lib/services/utils';
   import { entryHref as href, isMainEntry, relatedGroups } from './RelatedAnime.logic';
+  import { nearViewport } from '$lib/actions/nearViewport';
 
   let {
     /** RelatedAnime entries: { relation, anime }. */
@@ -17,8 +18,18 @@
   // Shared with the hero's season label, which links to the same page: two
   // copies of "which entry names this series" would eventually disagree.
   const seriesLink = $derived(seriesLinkFor(current));
+
+  /**
+   * The posters load when the section comes within a screen of the viewport.
+   * Lazy loading alone was not enough: the browser's lazy threshold reaches
+   * well below the fold, and a long series' posters (700KB on One Piece) came
+   * down alongside the hero's art. The links and titles are in the HTML either
+   * way.
+   */
+  let near = $state(false);
 </script>
 
+<div use:nearViewport={{ onNear: () => (near = true) }}>
 {#each groups as group (group.kind)}
   {#if group.items.length > 1 || group.kind !== 'SAME_SERIES'}
     <div class="rel-group">
@@ -49,11 +60,13 @@
               class="rel-card"
             >
               <div class="rel-poster">
-                <SafeImage
-                  src={entry.id}
-                  alt={entry.titleEn || entry.titleJp || ''}
-                  className="rel-poster-img"
-                />
+                {#if near}
+                  <SafeImage
+                    src={entry.id}
+                    alt={entry.titleEn || entry.titleJp || ''}
+                    className="rel-poster-img"
+                  />
+                {/if}
               </div>
               <div class="rel-text">
                 <span class="rel-title">{entry.titleEn || entry.titleJp}</span>
@@ -81,6 +94,7 @@
     </div>
   {/if}
 {/each}
+</div>
 
 <style>
   .rel-group + .rel-group {

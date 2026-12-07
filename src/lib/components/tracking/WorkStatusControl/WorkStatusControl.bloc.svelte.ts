@@ -5,11 +5,13 @@ import {
   type CreateBaseMutationResult,
   type QueryClient,
 } from '@tanstack/svelte-query';
-import { fromStore } from 'svelte/store';
+import { fromStore, type Readable } from 'svelte/store';
 import { toast } from 'svelte-sonner';
 import { createQueryClient, getQueryClient } from '$lib/services/query-client';
 import { upsertWork, deleteWork } from '$lib/services/query-options';
 import { WorkStatus } from '../../../../gql/graphql';
+import { loggedInStore, loginModalStore } from '$lib/stores/auth';
+import type { StatusDropdownOption } from '$lib/components/tracking/AnimeStatusDropdown/AnimeStatusDropdown.bloc.svelte';
 
 /** The viewer's row on a work -- the two fields this control reads. */
 export interface UserWorkSnapshot {
@@ -47,8 +49,17 @@ type MutationView<TVariables> = {
   readonly current: CreateBaseMutationResult<unknown, unknown, TVariables>;
 };
 
+export interface AuthPort extends Readable<{ isLoggedIn: boolean; isAuthInitialized: boolean }> {}
+
+/** The one thing this bloc asks of the login modal. */
+export interface LoginPromptPort {
+  requireAuth: (options: { reason?: string; register?: boolean; onAuthed?: () => void }) => void;
+}
+
 export interface WorkStatusControlDeps {
   work?: WorkAccessor;
+  auth?: AuthPort;
+  loginPrompt?: LoginPromptPort;
   tracking?: WorkTrackingPort;
   refresh?: RefreshPort;
   notify?: NotifyPort;
@@ -69,6 +80,19 @@ export const WORK_STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: WorkStatus.Completed, label: 'Completed' },
   { value: WorkStatus.Onhold, label: 'On hold' },
   { value: WorkStatus.Dropped, label: 'Dropped' },
+];
+
+/**
+ * The tracked-state menu, in the anime menu's order so the two pages read the
+ * same: the active status first, the plan-to status last. "Not tracking" is not
+ * here -- the menu's "Remove from list" row is the way off the shelf.
+ */
+export const READING_STATUS_OPTIONS: readonly StatusDropdownOption[] = [
+  { value: WorkStatus.Reading, label: 'Reading' },
+  { value: WorkStatus.Completed, label: 'Completed' },
+  { value: WorkStatus.Onhold, label: 'On Hold' },
+  { value: WorkStatus.Dropped, label: 'Dropped' },
+  { value: WorkStatus.Plantoread, label: 'Plan to Read' },
 ];
 
 const realTracking: WorkTrackingPort = {
@@ -117,9 +141,12 @@ export function authAware(error: unknown, fallback: string): string {
  */
 export class WorkStatusControlBloc {
   readonly options = WORK_STATUS_OPTIONS;
+  readonly readingOptions = READING_STATUS_OPTIONS;
 
   readonly #work: WorkAccessor;
   readonly #notify: NotifyPort;
+  readonly #auth: { current: { isLoggedIn: boolean; isAuthInitialized: boolean } };
+  readonly #loginPrompt: LoginPromptPort;
 
   /** The reader's choice, and the server value it was made against. */
   #choice = $state<{ against: string; value: string } | null>(null);
@@ -135,9 +162,13 @@ export class WorkStatusControlBloc {
     },
     notify = realNotify,
     queryClient = defaultQueryClient(),
+    auth = loggedInStore,
+    loginPrompt = loginModalStore,
   }: WorkStatusControlDeps = {}) {
     this.#work = work;
     this.#notify = notify;
+    this.#auth = fromStore(auth);
+    this.#loginPrompt = loginPrompt;
 
     const settled = async () => {
       queryClient.invalidateQueries();
@@ -190,6 +221,31 @@ export class WorkStatusControlBloc {
   /** A write is in flight; the select is inert until it lands. */
   get busy(): boolean {
     return this.#save.current.isPending || this.#remove.current.isPending;
+  }
+
+  /** On the shelf (or about to be): the control is a status menu, not a button. */
+  get isTracked(): boolean {
+    return this.status !== NOT_TRACKING;
+  }
+
+  /**
+   * The "Add to List" button: lands the work on Plan to Read, the same first
+   * step the anime button takes. A signed-out click opens the login modal and
+   * carries the intent through it, rather than firing a write that can only fail.
+   */
+  addToList(): void {
+    // Only gate once auth has resolved: before that a returning visitor with
+    // valid cookies reads as signed out.
+    const auth = this.#auth.current;
+    if (auth.isAuthInitialized && !auth.isLoggedIn) {
+      this.#loginPrompt.requireAuth({
+        reason: 'This will be added to your list.',
+        onAuthed: () => this.selectStatus(WorkStatus.Plantoread),
+      });
+      return;
+    }
+
+    this.selectStatus(WorkStatus.Plantoread);
   }
 
   selectStatus(next: string): void {

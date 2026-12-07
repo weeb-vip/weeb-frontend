@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack, type Snippet } from 'svelte';
   import { browser } from '$app/environment';
-  import { beforeNavigate, afterNavigate } from '$app/navigation';
+  import { onNavigate } from '$app/navigation';
   import { page } from '$app/stores';
   import { QueryClientProvider } from '@tanstack/svelte-query';
   import { getQueryClient, createQueryClient } from '$lib/services/query-client';
@@ -10,12 +10,9 @@
   import GlobalToaster from '$lib/components/shell/GlobalToaster';
   import AnimeNotificationProvider from '$lib/components/shell/AnimeNotificationProvider';
   import MobileDrawer from '$lib/components/shell/MobileDrawer';
-  import {
-    initGlobalErrorHandlers,
-    initPostHogWhenConfigured,
-    showInstantFeedback,
-    hideNavigationFeedback
-  } from '$lib/client/global-ui';
+  import { initGlobalErrorHandlers, initPostHogWhenConfigured } from '$lib/client/global-ui';
+  import { transitionNavigation } from '$lib/client/view-transition';
+  import NavigationProgress from '$lib/components/shell/NavigationProgress';
   import { initTelemetryWhenConfigured } from '$lib/client/telemetry';
   import { gateSessionReplay } from '$lib/client/session-replay';
   import { loggedInStore, loginModalStore } from '$lib/stores/auth';
@@ -25,6 +22,7 @@
   import { imagePolicyFor, provideImagePolicy } from '$lib/stores/image-policy';
   import '../scss/base.scss';
   import '../styles/design-tokens.css';
+  import '../styles/view-transitions.css';
 
   let { data, children }: { data: any; children?: Snippet } = $props();
 
@@ -66,8 +64,10 @@
     return () => stopReplayGate();
   });
 
-  beforeNavigate(() => showInstantFeedback());
-  afterNavigate(() => hideNavigationFeedback());
+  // The morph from the homepage hero into a title page, and a quick crossfade
+  // everywhere else. Runs once the next page's data is in, so the wait before
+  // it is covered by the loading bar.
+  onNavigate((navigation) => transitionNavigation(navigation));
 </script>
 
 <QueryClientProvider client={queryClient}>
@@ -77,6 +77,9 @@
 <!-- First in the document so it is the first thing Tab reaches. Placed after
      the header it was the eleventh stop, which is decoration rather than a skip. -->
 <a class="skip-link" href="#main-content">Skip to content</a>
+
+<!-- The loading bar, while the next page's data is on its way. -->
+<NavigationProgress />
 
 <Header
   ssrAuth={data.auth}

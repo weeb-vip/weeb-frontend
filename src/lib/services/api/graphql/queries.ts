@@ -1409,27 +1409,17 @@ export const mutateDeleteAnime = graphql(`
 `)
 
 
+// Only what the Characters section draws: a portrait is built from the
+// character's id, and a voice-actor link needs the person's slug, name and
+// language. The full records (biographies, birthdays, hobbies...) tripled the
+// payload for nothing -- One Piece's cast is over 1,300 entries.
 export const queryCharactersAndStaffByAnimeID = graphql(`
     query CharactersAndStaffByAnimeId($animeId: ID!) {
         charactersAndStaffByAnimeId(animeId: $animeId) {
             character {
                 id
-                animeId
                 name
                 role
-                birthday
-                zodiac
-                gender
-                race
-                height
-                weight
-                title
-                martialStatus
-                summary
-                image
-                createdAt
-                updatedAt
-
             }
             staff {
                 id
@@ -1437,15 +1427,65 @@ export const queryCharactersAndStaffByAnimeID = graphql(`
                 language
                 givenName
                 familyName
-                image
-                birthday
-                birthPlace
-                bloodType
-                hobbies
-                summary
-                createdAt
-                updatedAt
             }
+        }
+    }
+`)
+
+// One page of the cast, main characters first, voice actors in original-cast
+// order -- both sorted by anime-api. Same card fields as the full query above.
+// The show page asks for the first page; /anime/<slug>/characters pages
+// through the rest, so even One Piece is 24 cards per request, not 1,300.
+export const queryCharacterPageByAnimeID = graphql(`
+    query CharacterPageByAnimeId($animeId: ID!, $page: Int, $perPage: Int, $role: CharacterRole) {
+        characterPageByAnimeId(animeId: $animeId, page: $page, perPage: $perPage, role: $role) {
+            total
+            page
+            perPage
+            characters {
+                character {
+                    id
+                    name
+                    role
+                }
+                staff {
+                    id
+                    slug
+                    language
+                    givenName
+                    familyName
+                }
+            }
+        }
+    }
+`)
+
+// The header of an anime's sub-pages (cast, news): who the page is about,
+// and nothing else. Resolved by slug or by id, like the show page.
+export const getAnimeHeaderBySlug = graphql(/* GraphQL */`
+    query getAnimeHeaderBySlug($slug: String!) {
+        animeBySlug(slug: $slug) {
+            id
+            slug
+            titleEn
+            titleJp
+            imageUrl
+            startDate
+            studios
+        }
+    }
+`)
+
+export const getAnimeHeaderByID = graphql(/* GraphQL */`
+    query getAnimeHeaderByID($id: ID!) {
+        anime(id: $id) {
+            id
+            slug
+            titleEn
+            titleJp
+            imageUrl
+            startDate
+            studios
         }
     }
 `)

@@ -1,11 +1,11 @@
 /**
- * `global-ui` is the app's browser glue: the navigation progress bar, the
+ * `global-ui` is the app's browser glue: the
  * last-resort error toast (including the DOM one it hand-builds when the toast
  * library has not loaded yet), and the PostHog bootstrap. It is all side
  * effects on `window` and `document`, so the guarantees worth testing are the
  * ones a user would notice breaking:
  *
- *   1. every timer and every listener it starts is stopped again;
+ *   1. every listener it starts is stopped again;
  *   2. an error that mentions being logged out offers a way to log in, and an
  *      error that does not, does not;
  *   3. a message is inserted as *text*, never as markup;
@@ -13,25 +13,13 @@
  *      that waits for it gives up.
  *
  * What jsdom cannot show, and is therefore not asserted:
- *   - The progress bar's appearance. jsdom does no layout and runs no CSS
- *     transitions, so `width: 60%` is a string on a style object, not a bar
- *     that moved. Whether the animation reads as progress belongs to the
- *     Playwright/visual layer.
- *   - Real navigation. `showInstantFeedback`/`hideNavigationFeedback` are
- *     called from SvelteKit's beforeNavigate/afterNavigate; here they are
- *     called directly.
  *   - PostHog actually loading. `svelte-sonner` is mocked and the injected
  *     `array.js` script is never fetched (jsdom loads no external resources),
  *     so what is asserted is the bootstrap contract — the queued `_i` entry,
  *     the registered super-property — not that any event reached PostHog.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  hideNavigationFeedback,
-  initGlobalErrorHandlers,
-  initPostHogWhenConfigured,
-  showInstantFeedback
-} from '$lib/client/global-ui';
+import { initGlobalErrorHandlers, initPostHogWhenConfigured } from '$lib/client/global-ui';
 
 vi.mock('svelte-sonner', () => ({
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() }
@@ -110,7 +98,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  hideNavigationFeedback();
   detachHandlers?.();
   detachHandlers = null;
   vi.clearAllTimers();
@@ -119,149 +106,6 @@ afterEach(() => {
   for (const key of WINDOW_KEYS) delete w[key];
   document.body.innerHTML = '';
   localStorage.clear();
-});
-
-function progressBar(): HTMLElement {
-  const bar = document.createElement('div');
-  bar.id = 'navigation-progress';
-  document.body.appendChild(bar);
-  return bar;
-}
-
-describe('navigation feedback', () => {
-  it('shows a wait cursor immediately and the bar only after 100ms', () => {
-    const bar = progressBar();
-
-    showInstantFeedback();
-    expect(document.body.style.cursor).toBe('wait');
-    expect(bar.style.opacity).toBe('');
-
-    vi.advanceTimersByTime(100);
-    expect(bar.style.opacity).toBe('1');
-    expect(bar.style.transform).toBe('translateY(0)');
-    expect(bar.style.width).toBe('0%');
-  });
-
-  it('creeps forward but never claims to be finished', () => {
-    const bar = progressBar();
-    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5); // +7.5% per tick
-
-    try {
-      showInstantFeedback();
-      vi.advanceTimersByTime(100);
-      vi.advanceTimersByTime(100);
-      expect(bar.style.width).toBe('7.5%');
-
-      vi.advanceTimersByTime(100 * 20);
-      expect(parseFloat(bar.style.width)).toBe(90);
-    } finally {
-      random.mockRestore();
-    }
-  });
-
-  it('completes the bar, then hides it, and leaves no timer running', () => {
-    const bar = progressBar();
-
-    showInstantFeedback();
-    vi.advanceTimersByTime(300);
-    hideNavigationFeedback();
-
-    expect(document.body.style.cursor).toBe('');
-    expect(bar.style.width).toBe('100%');
-
-    vi.advanceTimersByTime(200);
-    expect(bar.style.opacity).toBe('0');
-    expect(bar.style.transform).toBe('translateY(-100%)');
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('cancels the pending show when navigation finishes inside 100ms', () => {
-    // The common case: a cached route resolves instantly, and the bar must not
-    // flash on screen at all.
-    const bar = progressBar();
-
-    showInstantFeedback();
-    hideNavigationFeedback();
-    vi.advanceTimersByTime(1000);
-
-    expect(bar.style.opacity).toBe('0');
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('starts no interval when the page has no progress bar', () => {
-    showInstantFeedback();
-    vi.advanceTimersByTime(500);
-    expect(() => hideNavigationFeedback()).not.toThrow();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('is safe to hide when nothing was ever shown', () => {
-    expect(() => hideNavigationFeedback()).not.toThrow();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  /*
-   * `showInstantFeedback` used to overwrite `progressTimer`/`progressTimeout`
-   * without clearing what was already there. Two navigations that overlap — a
-   * user clicking a second link while the first is still loading, which is the
-   * ordinary case on a slow connection — left the first `setInterval` running
-   * with nothing holding its handle, so it kept writing widths to the progress
-   * bar forever and no later `hideNavigationFeedback` could stop it. It now
-   * clears the previous pair before starting a new one.
-   */
-  it('does not stack intervals when navigation is retriggered', () => {
-    progressBar();
-    showInstantFeedback();
-    vi.advanceTimersByTime(150);
-    showInstantFeedback();
-    vi.advanceTimersByTime(150);
-
-    hideNavigationFeedback();
-    vi.advanceTimersByTime(500);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('keeps exactly one interval alive across a retrigger', () => {
-    progressBar();
-    showInstantFeedback();
-    vi.advanceTimersByTime(150);
-
-    // One interval, started by the first navigation.
-    expect(vi.getTimerCount()).toBe(1);
-
-    showInstantFeedback();
-    // Between the retrigger and its 100ms delay there is a pending timeout and
-    // nothing else: the first navigation's interval is already gone.
-    expect(vi.getTimerCount()).toBe(1);
-
-    vi.advanceTimersByTime(150);
-    expect(vi.getTimerCount()).toBe(1);
-
-    hideNavigationFeedback();
-    vi.advanceTimersByTime(500);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('still drives the bar after a retrigger, rather than freezing it', () => {
-    // Clearing the old timers must not leave the new navigation without one.
-    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    try {
-      const bar = progressBar();
-
-      showInstantFeedback();
-      vi.advanceTimersByTime(150);
-      showInstantFeedback();
-      vi.advanceTimersByTime(100); // the retrigger's delay elapses
-      expect(bar.style.width).toBe('0%');
-
-      vi.advanceTimersByTime(200);
-      expect(bar.style.width).toBe('15%');
-    } finally {
-      random.mockRestore();
-      hideNavigationFeedback();
-      vi.advanceTimersByTime(500);
-    }
-  });
 });
 
 describe('initGlobalErrorHandlers', () => {

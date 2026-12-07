@@ -2,8 +2,12 @@ import { derived, fromStore, type Readable } from 'svelte/store';
 import { page as pageStore } from '$app/stores';
 import { goto } from '$app/navigation';
 import { isFeatureEnabled } from '$lib/utils/analytics';
-import { GetImageFromAnime, getYearUTC } from '$lib/services/utils';
-import { getSafeImageUrl } from '$lib/utils/image';
+import {
+  heroBannerSources,
+  heroPosterSource,
+  heroStudio,
+  heroYear,
+} from '$lib/components/show/TitleSubpageHero';
 import type { FeatureFlagPort } from '$lib/components/show/StreamingPlatforms';
 
 /* ── Ports ───────────────────────────────────────────────────────────────── */
@@ -200,34 +204,20 @@ export class AnimeNewsPageBloc {
     return `/anime/${this.#data.animeSlug}`;
   }
 
-  /**
-   * Banner candidates, same order as the show page: the tvdb artwork synced to
-   * the CDN first, the poster as a fallback. Note `GetImageFromAnime` returns a
-   * CDN *slug*, not a URL -- `SafeImage` resolves it. Handing it
-   * `anime.imageUrl` (a MyAnimeList address) is why the image was broken.
-   */
   get bannerSources(): string[] {
-    const anime = this.#data.anime;
-    if (!anime?.id) return [];
-
-    return [getSafeImageUrl(anime.id, 'banners'), getSafeImageUrl(GetImageFromAnime(anime))].filter(
-      Boolean,
-    );
+    return heroBannerSources(this.#data.anime);
   }
 
   get posterSource(): string {
-    return this.#data.anime ? GetImageFromAnime(this.#data.anime) : '';
+    return heroPosterSource(this.#data.anime);
   }
 
   get studio(): string | null {
-    const studios = this.#data.anime?.studios as unknown;
-    const first = Array.isArray(studios) ? studios[0] : studios;
-    return first ? String(first) : null;
+    return heroStudio(this.#data.anime);
   }
 
-  /** "TBA" when there is no usable start date, matching the show page. */
   get year(): string {
-    return getYearUTC(this.#data.anime?.startDate);
+    return heroYear(this.#data.anime);
   }
 
   /* ── The list ──────────────────────────────────────────────────────────── */
