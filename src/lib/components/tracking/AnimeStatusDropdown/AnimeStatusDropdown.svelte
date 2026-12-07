@@ -180,9 +180,11 @@
     padding: 0 8px;
     font-size: 11px;
   }
+  /* The same box as Button's hero size (44px, 14px text) it sits beside in
+     the home hero and the title hero, so the pair reads as one row. */
   .asd-btn--hero {
-    height: 36px;
-    padding: 0 16px;
+    height: 44px;
+    padding: 0 20px;
     font-size: 14px;
   }
   .asd-btn--icon {
@@ -261,7 +263,12 @@
      filled red button -- see DESIGN_SYSTEM's "Destructive actions". The hover
      wash is --weeb-red-tint, the same 12% every other red ground uses; it was
      mixed here by hand at 10%. */
+  /* Icon first, then the words, from the same left edge as the statuses
+     above. The base rule's space-between is for a status's trailing check;
+     here it pushed the label to the far side, away from its icon. */
   .asd-menu-item--danger {
+    justify-content: flex-start;
+    gap: 8px;
     color: var(--weeb-red);
   }
   .asd-menu-item--danger:hover {
@@ -286,6 +293,5 @@
     width: 14px;
     height: 14px;
     flex-shrink: 0;
-    margin-right: 6px;
   }
 </style>

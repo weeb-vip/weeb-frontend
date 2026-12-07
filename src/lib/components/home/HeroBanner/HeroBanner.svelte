@@ -276,6 +276,10 @@
     letter-spacing: 0.06em;
     margin-bottom: 16px;
     overflow: hidden;
+    /* One line, always: beside the cover on a phone the column is ~240px, and
+       a wrapped "Currently / Airing" pill split from its countdown. */
+    white-space: nowrap;
+    max-width: 100%;
   }
   .hero-badge--progress {
     background: var(--weeb-surface-hover);
@@ -398,17 +402,36 @@
          grows it along the main axis; align-self would only stretch height. */
       flex: 1 1 auto;
     }
-    /* As before: below desktop the room goes to the schedule, not the synopsis. */
-    .hero-content :global(.th-synopsis) {
-      display: none;
-    }
   }
 
   @media (max-width: 768px) {
-    /* Streaming platforms are still on the show page; here the room goes to the
-       schedule, which is what the visitor came for. */
+    /* Watch on stays on a phone, on its own line under the two buttons, which
+       share a row at equal width -- TitleSummary stacks them for the title
+       page, where the second slot is the progress control. The synopsis goes:
+       beside a cover and a long title it made the card most of the screen,
+       and View Details is one tap away. */
+    .hero-content :global(.th-synopsis) {
+      display: none;
+    }
     /* The shorter nav scrim at this width is the stage's `scrimTopMobile`. */
-    .hero-content :global(.th-platforms) { display: none; }
+    .hero-content :global(.th-actions) {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+    .hero-content :global(.th-action),
+    .hero-content :global(.th-secondary) {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    .hero-content :global(.th-secondary > span),
+    .hero-content :global(.th-secondary .btn) {
+      display: flex;
+      width: 100%;
+      justify-content: center;
+    }
+    .hero-content :global(.th-platforms) {
+      flex-basis: 100%;
+    }
   }
 
   /* Phone: the cover beside the title, everything else under both -- the
@@ -429,5 +452,11 @@
 
   @media (max-width: 480px) {
     .hero-content { padding: 16px; }
+    .hero-badge {
+      padding: 5px 10px;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+    }
+    .badge-countdown { font-size: 11px; }
   }
 </style>
