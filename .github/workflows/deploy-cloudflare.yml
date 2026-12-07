@@ -8,6 +8,9 @@ on:
         required: true
         type: choice
         options:
+          - v1.133.2
+          - v1.133.1
+          - v1.133.0
           - v1.132.3
           - v1.132.2
           - v1.132.1
@@ -20,9 +23,6 @@ on:
           - v1.128.0
           - v1.127.6
           - v1.127.5
-          - v1.127.4
-          - v1.127.3
-          - v1.127.2
       environment:
         description: 'Deployment environment'
         required: true
