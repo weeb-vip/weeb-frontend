@@ -19,52 +19,107 @@
      * phone the logos past the fifth fold into a "+N" button.
      */
     inline = false,
+    /**
+     * Logos drawn in the row at every width; the rest sit in a "+N" menu. The
+     * homepage banner sets it so the row keeps to the buttons' line. Without
+     * it, every logo shows, except that an inline row on a phone stops at
+     * PHONE_LOGO_LIMIT.
+     */
+    limit = null,
     /** Defaults to the real PostHog gate; stories inject a stub that just answers. */
     bloc = new StreamingPlatformsBloc(),
   }: {
     platforms?: StreamingPlatform[] | null;
     centerOnMobile?: boolean;
     inline?: boolean;
+    limit?: number | null;
     bloc?: StreamingPlatformsBloc;
   } = $props();
 
   // The teardown comes straight back out of the bloc, so the interval never
   // outlives the component.
   $effect(() => bloc.watchFlag());
+
+  const menuId = $props.id();
+  let moreWrap = $state<HTMLElement | null>(null);
+  let moreButton = $state<HTMLButtonElement | null>(null);
+
+  /** Where the row stops: the caller's limit, else a phone's, else nowhere. */
+  const cap = $derived(limit ?? (inline ? PHONE_LOGO_LIMIT : null));
+  const rest = $derived(cap != null && platforms ? platforms.slice(cap) : []);
+
+  function onWindowPointerDown(event: PointerEvent) {
+    if (bloc.moreOpen && moreWrap && !moreWrap.contains(event.target as Node)) bloc.closeMore();
+  }
+
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && bloc.moreOpen) {
+      bloc.closeMore();
+      moreButton?.focus();
+    }
+  }
 </script>
 
+<svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} />
+
+{#snippet logo(platform: StreamingPlatform)}
+  <img src={bloc.iconFor(platform.platform)} alt="" class="platform-icon" loading="lazy" />
+{/snippet}
+
 {#if bloc.enabled && platforms && platforms.length > 0}
-  {@const folded = inline && !bloc.expanded ? Math.max(0, platforms.length - PHONE_LOGO_LIMIT) : 0}
-  <div class="streaming-platforms" class:inline>
+  <div class="streaming-platforms" class:inline class:capped={limit != null}>
     <span class="label">Watch on</span>
     <div class="platforms-list" class:center-mobile={centerOnMobile}>
       {#each platforms as platform, i}
         {@const name = platform.name || platform.platform}
-        <a
-          href={bloc.hrefFor(platform.url)}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="platform-link"
-          class:folded={folded > 0 && i >= PHONE_LOGO_LIMIT}
-          data-tip={name}
-          aria-label={`Watch on ${name}`}
-        >
-          <img
-            src={bloc.iconFor(platform.platform)}
-            alt=""
-            class="platform-icon"
-            loading="lazy"
-          />
-        </a>
+        <!-- A caller's limit drops the rest from the row; a phone's only hides
+             them, since on a wider screen they fit. -->
+        {#if limit == null || i < limit}
+          <a
+            href={bloc.hrefFor(platform.url)}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="platform-link"
+            class:folded={cap != null && i >= cap}
+            data-tip={name}
+            aria-label={`Watch on ${name}`}
+          >
+            {@render logo(platform)}
+          </a>
+        {/if}
       {/each}
-      {#if folded > 0}
-        <!-- Phones only: on a wider screen every logo already fits. -->
-        <button
-          type="button"
-          class="platforms-more"
-          aria-label="Show {folded} more platforms"
-          onclick={() => bloc.expand()}>+{folded}</button
-        >
+      {#if rest.length > 0}
+        <div class="more-wrap" bind:this={moreWrap}>
+          <button
+            type="button"
+            class="platforms-more"
+            bind:this={moreButton}
+            aria-label="Show {rest.length} more platforms"
+            aria-expanded={bloc.moreOpen}
+            aria-controls={menuId}
+            onclick={() => bloc.toggleMore()}>+{rest.length}</button
+          >
+          {#if bloc.moreOpen}
+            <ul class="more-menu" id={menuId}>
+              {#each rest as platform}
+                {@const name = platform.name || platform.platform}
+                <li>
+                  <a
+                    href={bloc.hrefFor(platform.url)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="more-link"
+                    aria-label={`Watch on ${name}`}
+                    onclick={() => bloc.closeMore()}
+                  >
+                    {@render logo(platform)}
+                    <span>{name}</span>
+                  </a>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
       {/if}
     </div>
   </div>
@@ -188,6 +243,57 @@
     cursor: pointer;
   }
 
+  /* A caller's limit folds at every width, so its "+N" shows at every width. */
+  .capped .platforms-more {
+    display: inline-flex;
+    align-items: center;
+  }
+  .platforms-more:hover,
+  .platforms-more[aria-expanded='true'] {
+    color: var(--weeb-fg);
+    border-color: var(--weeb-fg-muted);
+  }
+
+  .more-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+  /* Opens upward: the homepage banner's panel sits at the foot of the hero,
+     and below it is the next shelf. */
+  .more-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    right: 0;
+    z-index: 40;
+    min-width: 200px;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    border-radius: var(--weeb-radius);
+    background: var(--weeb-bg-elevated);
+    border: 1px solid var(--weeb-border);
+    box-shadow: var(--weeb-shadow-dropdown);
+  }
+  .more-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--weeb-radius-sm);
+    color: var(--weeb-fg);
+    font: 600 14px var(--weeb-font);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .more-link:hover,
+  .more-link:focus-visible {
+    background: var(--weeb-surface);
+  }
+  .more-link .platform-icon {
+    width: 24px;
+    height: 24px;
+  }
+
   @media (max-width: 768px) {
     .platforms-list { gap: 1.4rem; }
     .inline .platforms-list { gap: 4px; flex-wrap: nowrap; }
@@ -200,6 +306,7 @@
     .inline .platform-icon { width: 28px; height: 28px; }
     .inline .platform-link.folded { display: none; }
     .platforms-more { display: inline-flex; align-items: center; }
+    .more-link .platform-icon { width: 24px; height: 24px; }
     .platforms-list.center-mobile { justify-content: center; }
     .platform-icon { width: 38px; height: 38px; }
   }
