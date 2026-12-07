@@ -50,3 +50,8 @@ export function waitLabel(nextAiring: number | null, countdown: string): string 
   if (/airing now|just aired/i.test(countdown)) return `${episode} · ${countdown.toLowerCase()}`;
   return `${episode} in ${countdown}`;
 }
+
+/** The undo button's accessible name: the last one logged comes back off. */
+export function undoLabel(watched: number, unit: ProgressUnit = 'episode'): string {
+  return unit === 'chapter' ? `Mark ch ${watched} unread` : `Mark ep ${watched} unwatched`;
+}

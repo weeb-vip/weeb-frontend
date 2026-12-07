@@ -92,6 +92,19 @@ describe('HeroProgress', () => {
     expect(p.onLog).toHaveBeenCalledOnce();
   });
 
+  it('takes the last chapter back off when the page offers undo', async () => {
+    const onUndo = vi.fn();
+    render(HeroProgress, { ...props({ unit: 'chapter', watched: 1, total: 92, next: 2 }), onUndo });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Mark ch 1 unread' }));
+    expect(onUndo).toHaveBeenCalledOnce();
+  });
+
+  it('has no undo where the page does not offer one, or nothing is logged', () => {
+    render(HeroProgress, props({ unit: 'chapter', watched: 4, total: 92, next: 5 }));
+    expect(screen.queryByRole('button', { name: /unread/ })).not.toBeInTheDocument();
+  });
+
   it('offers the score beside the progress', () => {
     render(HeroProgress, props({ score: 8 }));
     expect(screen.getByRole('button', { name: /Your score/ })).toBeInTheDocument();

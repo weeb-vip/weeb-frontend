@@ -8,7 +8,9 @@
    * caught up with an airing show, and the count alone when you are done.
    *
    * Presentational. The page's bloc decides the view, which episode is next,
-   * and what logging it writes; fixing a mistake is the episode list's job.
+   * and what logging it writes. A page with an episode list fixes mistakes
+   * there; one without (a manga's chapters) passes `onUndo`, and a minus
+   * button before the count takes the last one back off.
    */
   import Select from '$lib/components/primitives/Select';
   import { SCORE_OPTIONS } from '$lib/utils/score-options';
@@ -18,6 +20,7 @@
     groupLabel,
     logLabel,
     progressPercent,
+    undoLabel,
     waitLabel,
     type ProgressUnit,
     type ProgressView,
@@ -39,6 +42,8 @@
     /** Where "4 / 24" goes: the episode list, to see and fix the ticks. */
     episodesHref = null,
     onLog,
+    /** Take the last logged one back off. Omit where a list does that job. */
+    onUndo = null,
     onScore,
   }: {
     view: ProgressView;
@@ -52,6 +57,7 @@
     busy?: boolean;
     episodesHref?: string | null;
     onLog: () => void;
+    onUndo?: (() => void) | null;
     onScore: (raw: string) => void;
   } = $props();
 
@@ -76,6 +82,11 @@
     {:else}
       <div class="hp-track">
         <div class="hp-group" role="group" aria-label={groupLabel(unit)}>
+          {#if onUndo && watched > 0}
+            <button type="button" class="hp-undo" disabled={busy} onclick={onUndo} aria-label={undoLabel(watched, unit)} title={undoLabel(watched, unit)}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg>
+            </button>
+          {/if}
           {#if episodesHref}
             <a class="hp-count" href={episodesHref} aria-label="{watched} of {total ?? 'unknown'} {groupLabel(unit).toLowerCase()}{episodesHref.startsWith('#') ? ', see the list' : ''}">{count}</a>
           {:else}
@@ -157,6 +168,29 @@
   a.hp-count:hover,
   a.hp-count:focus-visible {
     background: var(--weeb-surface-hover);
+  }
+
+  .hp-undo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 100%;
+    border: 0;
+    border-right: 1px solid var(--weeb-border);
+    background: transparent;
+    color: var(--weeb-fg-secondary);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .hp-undo:hover:not(:disabled),
+  .hp-undo:focus-visible {
+    background: var(--weeb-surface-hover);
+    color: var(--weeb-fg);
+  }
+  .hp-undo:disabled {
+    opacity: 0.6;
+    cursor: progress;
   }
 
   .hp-log,

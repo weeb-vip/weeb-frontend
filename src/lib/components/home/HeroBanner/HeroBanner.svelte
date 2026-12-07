@@ -76,8 +76,9 @@
   transitionName={names?.art}
   onChosen={() => bloc.imageChosen()}
 >
-  <!-- The panel is the title page's hero in small: cover, badge, title, score
-       and genres, a short synopsis, the action and Watch on. Each piece the
+  <!-- The panel is the title page's hero in small: cover, badge, title, when
+       it airs, a short synopsis, the action and Watch on. Score and genres are
+       left to the title page; on a rotating banner they read as too much. Each piece the
        title page also shows is named by the show's id, so following View
        Details moves it to its place there rather than redrawing the page. -->
   <!-- Named with the title page's invisible frame around the same content
@@ -101,11 +102,7 @@
       headingClass="t-{bloc.titleTier}"
       badge={bloc.hasSchedule ? badge : undefined}
       title={bloc.title}
-      score={bloc.anime?.rating}
-      rank={bloc.anime?.ranking}
       extra={bloc.episodeNumber || bloc.timing || bloc.anime?.broadcast ? schedule : undefined}
-      genres={bloc.anime?.tags}
-      genreLimit={3}
       synopsis={bloc.description || null}
       {action}
       {secondary}
@@ -250,12 +247,12 @@
     object-fit: cover;
   }
   /* The homepage is the short version of the title page: the native title
-     and the facts line are left to the title page, and the synopsis is two
+     and the facts line are left to the title page, and the synopsis is three
      lines, so the text runs about the cover's height instead of towering over
      it. Those pieces rise in on the title page instead of moving. */
   .hero-content :global(.th-synopsis-text) {
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
   }
   .hero-content :global(.th-badge) {
     margin-bottom: 8px;

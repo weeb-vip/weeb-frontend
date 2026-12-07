@@ -129,6 +129,56 @@ test.describe('Manga tracking (logged in)', () => {
     await waitForShowPage(page);
     await expect(addButton(page)).toBeVisible({ timeout: 20000 });
   });
+
+  test('logging a chapter starts the work, and the minus takes it back off', async ({ page }) => {
+    const workHref = await findWork(page);
+    test.skip(workHref === null, 'no seeded work is in the read store yet');
+
+    await page.goto(workHref!, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await waitForShowPage(page);
+
+    await expect(addButton(page).or(statusTrigger(page))).toBeVisible({ timeout: 20000 });
+    if (await statusTrigger(page).isVisible()) {
+      const cleared = graphqlOp(page, 'DeleteWork');
+      await chooseFromMenu(page, 'Remove from list');
+      await cleared;
+    }
+    await addToList(page);
+    await expect(statusTrigger(page)).toHaveText(/plan to read/i, { timeout: 15000 });
+
+    const progress = page.getByRole('group', { name: 'Chapters read' });
+
+    // --- log the first chapter: Plan to Read becomes Reading, there and then ---
+    const logged = graphqlOp(page, 'AddWork');
+    await page.getByRole('button', { name: 'Read ch 1' }).click();
+    const loggedRow = (await (await logged).json()).data?.AddWork;
+    expect(loggedRow?.status).toBe('READING');
+    await expect(statusTrigger(page)).toHaveText(/reading/i, { timeout: 15000 });
+    await expect(progress).toContainText(/^\s*1 \//, { timeout: 15000 });
+
+    // --- and it is stored that way ---
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForShowPage(page);
+    await expect(statusTrigger(page)).toHaveText(/reading/i, { timeout: 20000 });
+    await expect(progress).toContainText(/^\s*1 \//, { timeout: 20000 });
+
+    // --- a chapter logged by mistake comes back off ---
+    const undone = graphqlOp(page, 'AddWork');
+    await expect(async () => {
+      await progress.getByRole('button', { name: 'Mark ch 1 unread' }).click({ timeout: 2000 });
+    }).toPass({ timeout: 20000 });
+    await undone;
+    await expect(page.getByRole('button', { name: 'Read ch 1' })).toBeVisible({ timeout: 15000 });
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForShowPage(page);
+    await expect(page.getByRole('button', { name: 'Read ch 1' })).toBeVisible({ timeout: 20000 });
+    await expect(statusTrigger(page)).toHaveText(/reading/i);
+
+    const removed = graphqlOp(page, 'DeleteWork');
+    await chooseFromMenu(page, 'Remove from list');
+    await removed;
+  });
 });
 
 // Outside the shared account on purpose: this one is about a visitor who is
