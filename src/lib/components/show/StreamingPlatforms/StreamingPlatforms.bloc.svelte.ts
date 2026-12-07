@@ -36,7 +36,7 @@ const PLATFORM_ICONS: Record<string, string> = {
 
 const GENERIC_ICON = '/assets/streams/generic.svg';
 
-/** How many logos a phone shows before the rest fold into a "+N" button. */
+/** How many logos a phone shows before the rest fold into the "+N" menu. */
 export const PHONE_LOGO_LIMIT = 5;
 
 /**
@@ -73,15 +73,19 @@ export class StreamingPlatformsBloc {
     return this.#enabled;
   }
 
-  /** The phone row's "+N" was pressed: every logo shows. */
-  #expanded = $state(false);
+  /** The "+N" menu of the logos that did not fit in the row. */
+  #moreOpen = $state(false);
 
-  get expanded(): boolean {
-    return this.#expanded;
+  get moreOpen(): boolean {
+    return this.#moreOpen;
   }
 
-  expand(): void {
-    this.#expanded = true;
+  toggleMore(): void {
+    this.#moreOpen = !this.#moreOpen;
+  }
+
+  closeMore(): void {
+    this.#moreOpen = false;
   }
 
   /**

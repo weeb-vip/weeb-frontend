@@ -75,3 +75,21 @@ export const CentredOnMobile: Story = {
   },
   parameters: { viewport: { defaultViewport: 'mobile1' } },
 };
+
+/**
+ * The homepage banner's row: two logos beside the buttons and the rest in a
+ * "+N" menu that opens upward.
+ */
+export const CappedWithMoreMenu: Story = {
+  args: {
+    inline: true,
+    limit: 2,
+    platforms: [
+      ...PLATFORMS,
+      { platform: 'YouTube', name: 'YouTube', url: 'https://youtube.com/frieren' },
+      { platform: 'Bilibili', name: 'Bilibili', url: 'https://bilibili.tv/frieren' },
+    ],
+    bloc: new StreamingPlatformsBloc({ flags: stubFlags(true) }),
+  },
+  parameters: { layout: 'centered' },
+};

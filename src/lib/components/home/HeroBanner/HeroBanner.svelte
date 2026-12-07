@@ -189,7 +189,9 @@
 {/snippet}
 
 {#snippet platforms()}
-  <StreamingPlatforms platforms={bloc.anime.streamingPlatforms} inline />
+  <!-- Two logos and the "+N" fit beside the buttons in the 720px panel, even
+       beside a signed-in status button, which is wider than Add to List. -->
+  <StreamingPlatforms platforms={bloc.anime.streamingPlatforms} inline limit={2} />
 {/snippet}
 
 <style>
@@ -388,9 +390,14 @@
     color: var(--weeb-fg-secondary);
   }
   @media (min-width: 1025px) {
-    /* Keeps the text column clear of the rail. Desktop only: below this width
+    /* 720px leaves the panel half of a 1440 banner, down from 60%, so more of
+     the art shows; the 3-line synopsis just cuts off sooner. The logos keep
+     the buttons' row only without the "Watch on" word (each logo is labelled
+     "Watch on <name>"): with it the row wrapped and the panel grew a line.
+     The subtraction keeps the text column clear of the rail. Desktop only: below this width
        the rail is a tray under the panel, and the subtraction would go negative. */
-    .hero-content { max-width: min(860px, calc(100vw - 470px)); }
+    .hero-content { max-width: min(720px, calc(100vw - 470px)); }
+    .hero-content :global(.th-platforms .label) { display: none; }
   }
 
   @media (max-width: 1024px) {
@@ -447,6 +454,11 @@
       grid-template-rows: auto auto auto;
       column-gap: 14px;
       row-gap: 12px;
+    }
+    /* Badge and title start level with the top of the cover; the panel's
+       bottom alignment is for the desktop column, which has spare height. */
+    .hero-content > :global(.th-name) {
+      align-self: start;
     }
   }
 

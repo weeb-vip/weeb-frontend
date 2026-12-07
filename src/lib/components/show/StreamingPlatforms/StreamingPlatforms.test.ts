@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, within, fireEvent } from '@testing-library/svelte';
 import StreamingPlatforms from './StreamingPlatforms.svelte';
 import { STREAMING_FLAG, StreamingPlatformsBloc } from './StreamingPlatforms.bloc.svelte';
 
@@ -228,5 +228,75 @@ describe('StreamingPlatforms (view)', () => {
       'src',
       '/assets/streams/generic.svg'
     );
+  });
+
+  describe('a capped row', () => {
+    const five = ['crunchyroll', 'netflix', 'hulu', 'youtube', 'bilibili'].map((p) => ({
+      platform: p,
+      name: p[0].toUpperCase() + p.slice(1),
+      url: `https://${p}.example/x`
+    }));
+
+    it('draws only the first logos and counts the rest on a "+N" button', () => {
+      const { container } = render(StreamingPlatforms, {
+        props: { platforms: five, limit: 2, inline: true, bloc: openBloc() }
+      });
+
+      const list = container.querySelector('.platforms-list') as HTMLElement;
+      expect(within(list).getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual([
+        'Watch on Crunchyroll',
+        'Watch on Netflix'
+      ]);
+      const more = screen.getByRole('button', { name: 'Show 3 more platforms' });
+      expect(more).toHaveTextContent('+3');
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('opens a menu of the rest as links, and closes it on Escape', async () => {
+      render(StreamingPlatforms, { props: { platforms: five, limit: 2, bloc: openBloc() } });
+
+      const more = screen.getByRole('button', { name: 'Show 3 more platforms' });
+      await fireEvent.click(more);
+
+      expect(more).toHaveAttribute('aria-expanded', 'true');
+      const menu = document.getElementById(more.getAttribute('aria-controls')!) as HTMLElement;
+      const links = within(menu).getAllByRole('link');
+      expect(links.map((a) => a.textContent?.trim())).toEqual(['Hulu', 'Youtube', 'Bilibili']);
+      expect(links[0]).toHaveAttribute('href', 'https://hulu.example/x');
+      expect(links[0]).toHaveAttribute('target', '_blank');
+
+      await fireEvent.keyDown(window, { key: 'Escape' });
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      expect(document.getElementById(more.getAttribute('aria-controls')!)).toBeNull();
+      expect(more).toHaveFocus();
+    });
+
+    it('closes the menu on a click anywhere else', async () => {
+      render(StreamingPlatforms, { props: { platforms: five, limit: 2, bloc: openBloc() } });
+
+      const more = screen.getByRole('button', { name: 'Show 3 more platforms' });
+      await fireEvent.click(more);
+      await fireEvent.pointerDown(document.body);
+
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('has no "+N" when everything fits under the limit', () => {
+      render(StreamingPlatforms, { props: { platforms: five.slice(0, 2), limit: 2, bloc: openBloc() } });
+
+      expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('keeps every logo in an uncapped inline row and folds past the fifth for phones', () => {
+      const seven = [...five, ...five.slice(0, 2).map((p) => ({ ...p, platform: `${p.platform}-2`, name: `${p.name} 2` }))];
+      const { container } = render(StreamingPlatforms, {
+        props: { platforms: seven, inline: true, bloc: openBloc() }
+      });
+
+      // Every logo is drawn; CSS hides the two past PHONE_LOGO_LIMIT on a phone.
+      expect(container.querySelectorAll('.platforms-list > .platform-link')).toHaveLength(7);
+      expect(container.querySelectorAll('.platform-link.folded')).toHaveLength(2);
+      expect(screen.getByRole('button', { name: 'Show 2 more platforms' })).toBeInTheDocument();
+    });
   });
 });
