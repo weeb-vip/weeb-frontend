@@ -146,7 +146,7 @@
   .hp-group {
     display: flex;
     align-items: center;
-    height: 46px;
+    height: 44px;
     border: 1px solid var(--weeb-border);
     border-radius: var(--weeb-radius);
     background: color-mix(in oklch, var(--weeb-bg) 70%, transparent);
@@ -221,7 +221,7 @@
     color: var(--weeb-green);
   }
   .hp-solo {
-    height: 46px;
+    height: 44px;
     border: 1px solid var(--weeb-border);
     border-radius: var(--weeb-radius);
     background: color-mix(in oklch, var(--weeb-bg) 70%, transparent);
@@ -269,7 +269,7 @@
      progress group beside it, so the row reads as one set of controls. */
   .hp-score :global(.wv-select-trigger) {
     width: auto;
-    height: 46px;
+    height: 44px;
     border-width: 1px;
     background: color-mix(in oklch, var(--weeb-bg) 70%, transparent);
     font-weight: 600;

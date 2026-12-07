@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snapshot } from './$types';
   import Seo from '$lib/Seo.svelte';
   import HeroBanner from '$lib/components/home/HeroBanner';
   import HeroBannerSkeleton from '$lib/components/home/HeroBannerSkeleton';
@@ -51,6 +52,18 @@
   $effect(() => {
     if (bloc.hasAiring) bloc.refreshNotifications();
   });
+  /**
+   * The hero's pick survives Back. Without it, choosing the second show in the
+   * rail, opening it and coming back rebuilt the page on the first show, so
+   * the title page had nothing to morph back into. SvelteKit keeps the
+   * snapshot in session history and restores it before the page is shown, so
+   * the hero is already on that show when the view transition captures it.
+   */
+  export const snapshot: Snapshot<string | null> = {
+    capture: () => bloc.pinnedId,
+    restore: (id) => bloc.select({ id }),
+  };
+
   /** The hero hints must name the URL SafeImage will request under this visitor's policy. */
   const imagePolicy = imagePolicyFromContext();
 </script>

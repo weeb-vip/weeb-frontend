@@ -64,7 +64,12 @@
             aria-current={activeId === entry.anime.id ? 'true' : undefined}
             onmouseenter={() => onSelect(entry.airingInfo)}
             onfocus={() => onSelect(entry.airingInfo)}
-            onclick={() => track(entry.anime.id, titleFor(entry.anime, titleLanguage()))}
+            onclick={() => {
+              // A tap has no hover before it: pin the show here too, so the
+              // home page restores it (and morphs back into it) on Back.
+              onSelect(entry.airingInfo);
+              track(entry.anime.id, titleFor(entry.anime, titleLanguage()));
+            }}
           >
             <span class="rail-art">
               <SafeImage

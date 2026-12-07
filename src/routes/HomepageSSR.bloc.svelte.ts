@@ -634,6 +634,11 @@ export class HomepageBloc {
     return heroPreloads(this.bannerId ?? this.fallbackBannerAnime?.id ?? null, undefined, policy);
   }
 
+  /** The rail's pick, if any: what the page snapshot keeps across Back. */
+  get pinnedId(): string | null {
+    return this.#pinnedId ?? null;
+  }
+
   select(info: { id?: string | null } | null | undefined): void {
     if (info?.id) this.#pinnedId = info.id;
   }
