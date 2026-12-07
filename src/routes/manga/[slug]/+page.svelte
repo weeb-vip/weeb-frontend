@@ -74,6 +74,11 @@
     }),
   });
 
+  /** The viewer's row with the status a chapter log has just promoted it to. */
+  const trackedWork = $derived(
+    bloc.work?.userWork ? { ...bloc.work.userWork, status: progress.status } : null,
+  );
+
   const SITE_URL = 'https://weeb.vip';
 
   // Canonical host, not the request origin: this URL identifies the work and has
@@ -150,7 +155,7 @@
       aside={bloc.isOngoing ? publishingCard : undefined}
     >
       {#snippet action()}
-        <WorkStatusControl workId={bloc.work?.id ?? ''} userWork={bloc.work?.userWork ?? null} variant="primary" />
+        <WorkStatusControl workId={bloc.work?.id ?? ''} userWork={trackedWork} variant="primary" />
       {/snippet}
       {#snippet secondary()}
         <!-- Progress beside the status, for a work on the reader's list. -->
@@ -164,6 +169,7 @@
           busy={progress.busy}
           episodesHref={null}
           onLog={() => progress.logNext()}
+          onUndo={() => progress.undoLast()}
           onScore={(raw) => progress.setScore(raw)}
         />
       {/snippet}

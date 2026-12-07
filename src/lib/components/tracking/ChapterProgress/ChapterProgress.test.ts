@@ -154,6 +154,39 @@ describe('ChapterProgressBloc', () => {
       expect(save).toHaveBeenCalledWith(expect.objectContaining({ chapters: 4, status: WorkStatus.Onhold }));
     });
 
+    it('shows the promoted status before the write lands, and the server’s once it reports', () => {
+      const row = server({ status: WorkStatus.Plantoread, chapters: 0 }, 10);
+      const bloc = makeBloc({ work: row.accessor, progress: { save: vi.fn(() => new Promise<void>(() => {})) } });
+
+      bloc.logNext();
+      expect(bloc.status).toBe(WorkStatus.Reading);
+
+      row.reports({ status: WorkStatus.Reading, chapters: 1 });
+      expect(bloc.status).toBe(WorkStatus.Reading);
+      row.reports({ status: WorkStatus.Onhold, chapters: 1 });
+      expect(bloc.status).toBe(WorkStatus.Onhold);
+    });
+
+    it('takes the last chapter back off, keeping the status', async () => {
+      const save = vi.fn(async () => undefined);
+      const bloc = makeBloc({ work: server({ status: WorkStatus.Reading, chapters: 2 }, 10).accessor, progress: { save } });
+
+      bloc.undoLast();
+      await settle();
+
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ chapters: 1, status: WorkStatus.Reading }));
+      expect(bloc.status).toBe(WorkStatus.Reading);
+    });
+
+    it('has nothing to take off at zero', () => {
+      const save = vi.fn(async () => undefined);
+      const bloc = makeBloc({ work: server({ status: WorkStatus.Plantoread, chapters: 0 }, 10).accessor, progress: { save } });
+
+      bloc.undoLast();
+
+      expect(save).not.toHaveBeenCalled();
+    });
+
     it('scores without moving the count', async () => {
       const save = vi.fn(async () => undefined);
       const bloc = makeBloc({ work: server({ status: WorkStatus.Reading, chapters: 5 }, 10).accessor, progress: { save } });

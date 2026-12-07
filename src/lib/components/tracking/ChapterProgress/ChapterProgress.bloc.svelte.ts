@@ -97,7 +97,7 @@ export class ChapterProgressBloc {
   readonly #notify: NotifyPort;
   readonly #save: MutationView<ProgressWrite>;
 
-  #choice = $state<{ against: number; value: number } | null>(null);
+  #choice = $state<{ against: number; value: number; status: string | null } | null>(null);
 
   constructor({
     work = () => ({ workId: '', totalChapters: null, userWork: null }),
@@ -189,14 +189,20 @@ export class ChapterProgressBloc {
 
     // Decide the status against the count before this step: once the choice
     // is recorded, `read` already reports the new value.
-    const status = value > this.read ? readingStatus(this.status, value, this.max) : null;
-    this.#choice = { against: this.serverRead, value };
-    this.#save.current.mutate({ chapters: value, ...(status && status !== this.status ? { status } : {}) });
+    const current = this.status;
+    const reached = value > this.read ? readingStatus(current, value, this.max) : null;
+    const promoted = reached && reached !== current ? reached : null;
+    // The status rides along with the count, so the status button beside the
+    // hero's progress moves the moment a chapter is logged, not a refresh later.
+    this.#choice = { against: this.serverRead, value, status: promoted };
+    this.#save.current.mutate({ chapters: value, ...(promoted ? { status: promoted } : {}) });
   }
 
   /** The reader's status on this work, or null when it is not on their shelf. */
   get status(): string | null {
-    return this.#work().userWork?.status ?? null;
+    const server = this.#work().userWork?.status ?? null;
+    const choice = this.#choice;
+    return choice?.status && choice.against === this.serverRead ? choice.status : server;
   }
 
   get tracked(): boolean {
@@ -223,6 +229,12 @@ export class ChapterProgressBloc {
   logNext(): void {
     if (!this.tracked || this.busy) return;
     this.step(1);
+  }
+
+  /** The hero's minus button: take the last chapter logged back off. */
+  undoLast(): void {
+    if (!this.tracked || this.busy || this.read <= 0) return;
+    this.step(-1);
   }
 
   setScore(raw: string): void {
