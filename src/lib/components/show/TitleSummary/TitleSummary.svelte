@@ -3,6 +3,7 @@
   import Chip from '$lib/components/primitives/Chip';
   import {
     GENRE_LIMIT,
+    rankBadge,
     visibleGenres,
     type TitleLink
   } from '$lib/components/show/TitleHero/TitleHero.logic';
@@ -42,6 +43,10 @@
     links = [],
     score = null,
     rank = null,
+    /** What the rank counts among: "#42 of all anime". */
+    rankNoun = 'anime',
+    /** Airing / Finished: a chip of its own, not one more word in the facts. */
+    status = null,
     facts = [],
     /** A line under the facts: the homepage's episode and air time. */
     extra = undefined,
@@ -68,6 +73,8 @@
     links?: TitleLink[];
     score?: string | number | null;
     rank?: number | null;
+    rankNoun?: string;
+    status?: { label: string; airing: boolean } | null;
     facts?: (string | null | undefined | false)[];
     extra?: Snippet;
     genres?: string[] | null;
@@ -86,6 +93,7 @@
       : `view-transition-name: title-${key}-in; view-transition-class: title-enter;`;
 
   const factLine = $derived(facts.filter(Boolean) as string[]);
+  const rankLabel = $derived(rankBadge(rank, rankNoun));
   const genreRow = $derived(visibleGenres(genres ?? [], genreLimit));
 </script>
 
@@ -120,19 +128,27 @@
 </div>
 
 <div class="th-pitch">
-  {#if score || rank || factLine.length > 0}
-    <div class="th-rating" style={piece('facts')}>
-      {#if score}
-        <span class="th-score" style={piece('score')}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"
-            ><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 17.3 6.1 20.5l1.3-6.5L2.5 9.4l6.6-.8z" /></svg
-          >
-          <span class="num">{score}</span>
-          <span class="sr-only">score</span>
-        </span>
-      {/if}
-      {#if rank}
-        <Chip tone="amber" mono label="#{rank}" />
+  {#if score || rankLabel || status || factLine.length > 0}
+    <div class="th-meta" style={piece('facts')}>
+      {#if score || rankLabel || status}
+        <div class="th-rating">
+          {#if score}
+            <span class="th-score" style={piece('score')}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"
+                ><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 17.3 6.1 20.5l1.3-6.5L2.5 9.4l6.6-.8z" /></svg
+              >
+              <span class="num">{score}</span>
+              <span class="out-of" aria-hidden="true">/10</span>
+              <span class="sr-only">out of 10</span>
+            </span>
+          {/if}
+          {#if rankLabel}
+            <Chip tone="amber" label={rankLabel} />
+          {/if}
+          {#if status}
+            <Chip tone={status.airing ? 'green' : 'neutral'} dot={status.airing} label={status.label} />
+          {/if}
+        </div>
       {/if}
       {#if factLine.length > 0}
         <p class="th-facts">
@@ -268,6 +284,11 @@
     gap: 14px;
   }
 
+  .th-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
   .th-rating {
     display: flex;
     flex-wrap: wrap;
@@ -287,23 +308,36 @@
     height: 18px;
     fill: var(--weeb-amber);
   }
+  .th-score .out-of {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--weeb-fg-muted);
+  }
+  /* Sentence case in the body face: these are words to read, not codes. */
   .th-facts {
     margin: 0;
-    font-family: var(--weeb-font-mono);
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 14px;
     color: var(--weeb-fg-muted);
+    text-shadow: 0 1px 2px color-mix(in oklch, black 60%, transparent),
+      0 0 16px color-mix(in oklch, black 50%, transparent);
     display: flex;
     flex-wrap: wrap;
     row-gap: 2px;
+    /* Every fact carries its "·" in front, and the line is pulled left by one
+       separator and clipped there: the dot that starts each line (the first,
+       and any after a wrap) is cut off, so a wrapped line never opens with a
+       stray "·". The negative insets keep the text-shadow. */
+    margin-left: -1.3em;
+    clip-path: inset(-1em -1em -1em 0.95em);
   }
   .th-facts span {
     white-space: nowrap;
   }
-  .th-facts span + span::before {
+  .th-facts span::before {
     content: '\00b7';
-    margin: 0 0.5em;
+    display: inline-block;
+    width: 1.3em;
+    text-align: center;
   }
 
   .th-genres {
@@ -377,7 +411,7 @@
       font-size: 16px;
     }
     .th-facts {
-      font-size: 10.5px;
+      font-size: 13px;
     }
     /* One row of genres; the +N chip says how many more. */
     .th-genres {

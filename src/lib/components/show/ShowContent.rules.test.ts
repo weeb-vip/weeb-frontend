@@ -350,26 +350,25 @@ describe('the title hero', () => {
   });
 
   describe('heroFacts', () => {
-    it('lists format, year, length, status and studio', () => {
+    it('lists format, year, length and studio, leaving the status to its chip', () => {
       const anime = { type: 'TV', startDate: '2023-09-29', episodeCount: 28, endDate: '2024-03-22' };
-      expect(heroFacts(anime, 'Madhouse')).toEqual(['TV', '2023', '28 ep', 'Finished', 'Madhouse']);
+      expect(heroFacts(anime, 'Madhouse')).toEqual(['TV', '2023', '28 episodes', 'Madhouse']);
     });
 
     it('leaves out what it does not know, and the count of a one-episode title', () => {
-      expect(heroFacts({ episodeCount: 1 }, null)).toEqual(['Airing']);
+      expect(heroFacts({ episodeCount: 1 }, null)).toEqual([]);
       expect(heroFacts(null, 'Madhouse')).toEqual([]);
     });
 
     it('says how long it takes when the runtime is known', () => {
       const anime = { type: 'TV', episodeCount: 28, duration: '24 min. per ep.', endDate: '2024-03-22' };
-      expect(heroFacts(anime, null)).toEqual(['TV', '28 ep × 24m', '~11h total', 'Finished']);
+      expect(heroFacts(anime, null)).toEqual(['TV', '28 episodes × 24 min (~11h)']);
     });
 
     it('gives a film its runtime, not "1 ep"', () => {
       expect(heroFacts({ type: 'Movie', episodeCount: 1, duration: '1 hr. 44 min.', endDate: '2020-01-01' }, null)).toEqual([
         'Movie',
         '1h 44m',
-        'Finished',
       ]);
     });
   });

@@ -394,8 +394,9 @@ export function formatTotalTime(minutes: number): string {
 }
 
 /**
- * The facts line under the title: format, year, length, status, studio. Each
- * one a separate item so the line wraps between them, never inside one.
+ * The facts line under the title: format, year, length, studio. Each one a
+ * separate item so the line wraps between them, never inside one. Airing or
+ * finished is not here: the hero draws it as a chip of its own.
  */
 export function heroFacts(anime: any, studio: string | null): string[] {
   if (!anime) return [];
@@ -404,13 +405,18 @@ export function heroFacts(anime: any, studio: string | null): string[] {
     anime.type || null,
     Number.isFinite(year) && year > 1900 ? String(year) : null,
     ...lengthFacts(anime),
-    airingChip(anime).label,
     studio,
   ].filter((fact): fact is string => Boolean(fact));
 }
 
+/** "24 min" in a sentence; past the hour, "1h 44m". */
+function episodeRuntime(minutes: number): string {
+  return minutes < 60 ? `${minutes} min` : formatRuntime(minutes);
+}
+
 /**
- * How long it is, for the facts line: "28 ep × 24m" and "~11h total" for a
+ * How long it is, for the facts line, as one phrase a person would say:
+ * "28 episodes × 24 min (~11h)". Was "28 ep × 24m" and "~11h total" for a
  * series, the runtime alone for a film. These were the "Start watching" card's
  * three figures; the card is gone, and how long a show takes is what someone
  * deciding whether to start it wants next to its year and format.
@@ -420,8 +426,9 @@ export function lengthFacts(anime: any): string[] {
   const each = runtimeMinutes(anime?.duration);
   if (total === 1 || (!total && each)) return each ? [formatRuntime(each)] : [];
   if (!total) return [];
-  if (!each) return [`${total} ep`];
-  return [`${total} ep × ${formatRuntime(each)}`, `${formatTotalTime(total * each)} total`];
+  const count = `${total} episodes`;
+  if (!each) return [count];
+  return [`${count} × ${episodeRuntime(each)} (${formatTotalTime(total * each)})`];
 }
 
 /** The series line: what this adapts, when we know it. */

@@ -4,6 +4,20 @@ export interface TitleLink {
   href: string;
 }
 
+/**
+ * The rank (MyAnimeList's "Ranked": position by score among every title) is
+ * shown only when it is a selling point. Past the top 100 it restates the
+ * score as a worse-looking number -- "#8104" beside a 6.5 -- and says nothing
+ * a reader would act on.
+ */
+export const RANK_SHOWN = 100;
+
+/** "#42 of all anime", or null when the rank is not worth the room. */
+export function rankBadge(rank: number | null | undefined, noun = 'anime'): string | null {
+  if (!rank || rank < 1 || rank > RANK_SHOWN) return null;
+  return `#${rank} of all ${noun}`;
+}
+
 /** How many genre chips the hero shows before folding the rest into "+N". */
 export const GENRE_LIMIT = 4;
 
