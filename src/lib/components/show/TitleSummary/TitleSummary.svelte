@@ -138,8 +138,7 @@
                 ><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 17.3 6.1 20.5l1.3-6.5L2.5 9.4l6.6-.8z" /></svg
               >
               <span class="num">{score}</span>
-              <span class="out-of" aria-hidden="true">/10</span>
-              <span class="sr-only">out of 10</span>
+              <span class="sr-only">score</span>
             </span>
           {/if}
           {#if rankLabel}
@@ -307,11 +306,6 @@
     width: 18px;
     height: 18px;
     fill: var(--weeb-amber);
-  }
-  .th-score .out-of {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--weeb-fg-muted);
   }
   /* Sentence case in the body face: these are words to read, not codes. */
   .th-facts {

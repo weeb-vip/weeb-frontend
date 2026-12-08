@@ -86,7 +86,7 @@ describe('TitleHero', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
-  it('shows the score out of 10, a top-100 rank, the status and each fact as its own item', () => {
+  it('shows the score, a top-100 rank, the status and each fact as its own item', () => {
     const { container } = mount({
       score: '9.3',
       rank: 1,
@@ -95,7 +95,6 @@ describe('TitleHero', () => {
     });
 
     expect(screen.getByText('9.3')).toBeInTheDocument();
-    expect(screen.getByText('out of 10')).toBeInTheDocument();
     expect(screen.getByText('#1 of all anime')).toBeInTheDocument();
     expect(screen.getByText('Airing')).toBeInTheDocument();
     const facts = [...container.querySelectorAll('.th-facts span')].map((el) => el.textContent);
