@@ -11,6 +11,7 @@
  * gql documents. All three used to be called "queries", which made an import
  * of `services/queries` ambiguous -- hence the names.
  */
+import { hourFloored, HOUR_MS } from '$lib/utils/cacheable-time';
 import { withPersistedQueries } from '$lib/services/api/graphql/persisted-fetch';
 import { CURRENT_USER_KEY } from './current-user-key';
 import request, {GraphQLClient} from "graphql-request";
@@ -205,8 +206,8 @@ export const fetchCurrentlyAiring = (limit?: number) => ({
   queryKey: ["currently-airing", { limit }],
   queryFn: async () => {
     return authenticatedRequest(async (client) => {
-      const defaultStartDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const defaultEndDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const defaultStartDate = hourFloored(-24 * HOUR_MS);
+      const defaultEndDate = hourFloored(7 * 24 * HOUR_MS);
       // @ts-ignore
       return client.request<CurrentlyAiringQuery>(getCurrentlyAiringWithDates, {
         input: {

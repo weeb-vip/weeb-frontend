@@ -1,4 +1,5 @@
 import type { PageServerLoad } from './$types';
+import { hourFloored, HOUR_MS } from '$lib/utils/cacheable-time';
 import { makeSSRFetcher, loggedOutAuth, publicAuth, getCurrentSeason, cookieHeaderFrom } from '$lib/server/ssr-graphql';
 import {
   getHomePageData,
@@ -21,7 +22,8 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   const fetcher = makeSSRFetcher(config.graphql_host, cookieHeader);
 
   try {
-    const defaultStartDate = new Date(Date.now() - 60 * 60 * 1000); // 1 hour ago
+    // Hour-floored so every render asks the same URL and Cloudflare can share it.
+    const defaultStartDate = hourFloored(-HOUR_MS);
 
     const [homeResult, currentlyAiringResult, seasonalResult, publishingWorksResult] = await Promise.allSettled([
       fetcher.fetchWithFallback(getHomePageData, { limit: 20 }, 'home data'),
