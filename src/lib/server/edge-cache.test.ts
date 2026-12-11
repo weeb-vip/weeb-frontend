@@ -12,7 +12,12 @@ import {
   REFRESH_TOKEN_COOKIE_NAMES
 } from '$lib/utils/auth-cookie-names';
 import {
+  ANON_HTML_CACHE_TAG,
+  CDN_CACHE_CONTROL_HEADER,
+  applyCdnCacheHeaders,
+  cdnCacheHeaders,
   edgeCacheFrom,
+  edgeCacheMode,
   edgeCacheKey,
   edgeFreshness,
   edgeLookupDecision,
@@ -260,5 +265,196 @@ describe('edgeCacheFrom', () => {
     const caches = { open: async () => ({}) as any };
     expect(edgeCacheFrom({ caches, ctx: { waitUntil } })).not.toBeNull();
     expect(edgeCacheFrom({ caches, context: { waitUntil } })).not.toBeNull();
+  });
+});
+
+describe('edgeCacheMode', () => {
+  it.each(['cdn', 'CDN', ' cdn '])('reads %j as cdn', (raw) => {
+    expect(edgeCacheMode(raw)).toBe('cdn');
+  });
+
+  it.each(['off', 'cache-api'])('reads %s as itself', (raw) => {
+    expect(edgeCacheMode(raw)).toBe(raw);
+  });
+
+  it.each([undefined, null, '', 'yes', 'cdn-ish', 'true'])(
+    'falls back to cache-api for %j, never to cdn',
+    (raw) => {
+      expect(edgeCacheMode(raw)).toBe('cache-api');
+    }
+  );
+});
+
+describe('cdnCacheHeaders', () => {
+  const ok = { cacheable: true } as const;
+
+  function plan(f: EdgeRequestFacts, response: Response = html(), render = ANON) {
+    const lookup = edgeLookupDecision(f);
+    return cdnCacheHeaders({
+      lookup,
+      store: lookup.cacheable ? edgeStoreDecision(response, render) : lookup,
+      policy: f.policy
+    });
+  }
+
+  it('makes an anonymous GET of a listed route shareable at the CDN only', () => {
+    expect(plan(facts())).toEqual({
+      cacheControl: 'private, no-cache',
+      cdnCacheControl: 'public, max-age=600, stale-while-revalidate=3600',
+      cacheTag: `home,${ANON_HTML_CACHE_TAG}`,
+      status: 'CDN',
+      reason: null
+    });
+  });
+
+  it('takes ttl and swr from the policy it is given', () => {
+    const result = cdnCacheHeaders({
+      lookup: ok,
+      store: ok,
+      policy: { ttl: 43200, swr: 86400, tags: ['airing'] }
+    });
+    expect(result.cdnCacheControl).toBe('public, max-age=43200, stale-while-revalidate=86400');
+    expect(result.cacheTag).toBe(`airing,${ANON_HTML_CACHE_TAG}`);
+  });
+
+  it('never tells the browser or the adapter the page is public', () => {
+    // adapter-cloudflare stores anything whose Cache-Control lacks
+    // private/no-cache/no-store in caches.default and replays it to everyone.
+    expect(plan(facts()).cacheControl).toMatch(/\bprivate\b/);
+  });
+
+  it('does not repeat a tag the route already carries', () => {
+    const result = cdnCacheHeaders({
+      lookup: ok,
+      store: ok,
+      policy: { ttl: 1, swr: 1, tags: [ANON_HTML_CACHE_TAG] }
+    });
+    expect(result.cacheTag).toBe(ANON_HTML_CACHE_TAG);
+  });
+
+  it.each(ALL_SESSION_NAMES)('pins a request carrying %s to private, no-store', (name) => {
+    expect(plan(facts({ cookie: `${name}=x` }))).toMatchObject({
+      cacheControl: 'private, no-store',
+      cdnCacheControl: null,
+      cacheTag: null,
+      status: 'BYPASS',
+      reason: 'auth-cookie'
+    });
+  });
+
+  it.each([
+    ['Authorization', { headers: new Headers({ authorization: 'Bearer x' }) }, 'authorization'],
+    ['Save-Data', { saveData: true }, 'save-data']
+  ] as const)('pins %s to private, no-store', (_label, overrides, reason) => {
+    expect(plan(facts(overrides))).toMatchObject({
+      cacheControl: 'private, no-store',
+      cdnCacheControl: null,
+      status: 'BYPASS',
+      reason
+    });
+  });
+
+  it.each([
+    ['signed in after all', { isAnonymous: false, refreshed: false }, 'signed-in'],
+    ['refreshed on this request', { isAnonymous: true, refreshed: true }, 'refreshed']
+  ] as const)('pins a render %s to private, no-store', (_label, render, reason) => {
+    expect(plan(facts(), html(), render)).toMatchObject({
+      cacheControl: 'private, no-store',
+      cdnCacheControl: null,
+      reason
+    });
+  });
+
+  it('pins a render that sets a cookie to private, no-store', () => {
+    const response = html({ headers: { 'set-cookie': 'a=b' } });
+    expect(plan(facts(), response)).toMatchObject({
+      cacheControl: 'private, no-store',
+      cdnCacheControl: null,
+      reason: 'set-cookie'
+    });
+  });
+
+  it.each([
+    ['a POST', { method: 'POST' }, 'method'],
+    ['a __data.json request', { isDataRequest: true }, 'data-request'],
+    ['a sub-request', { isSubRequest: true }, 'sub-request'],
+    ['a remote-function request', { isRemoteRequest: true }, 'remote-request'],
+    ['an unlisted route', { policy: null }, 'route']
+  ] as const)(
+    'leaves %s with its own Cache-Control and no CDN directive',
+    (_label, overrides, reason) => {
+      expect(plan(facts(overrides))).toEqual({
+        cacheControl: null,
+        cdnCacheControl: null,
+        cacheTag: null,
+        status: 'BYPASS',
+        reason
+      });
+    }
+  );
+
+  it.each([
+    ['a 404', html({ status: 404 }), 'status'],
+    ['JSON', new Response('{}', { headers: { 'content-type': 'application/json' } }), 'content-type'],
+    ['a response that is already private', html({ headers: { 'cache-control': 'private' } }), 'cache-control'],
+    ['Vary: *', html({ headers: { vary: '*' } }), 'vary']
+  ] as const)('does not share %s', (_label, response, reason) => {
+    expect(plan(facts(), response)).toMatchObject({
+      cdnCacheControl: null,
+      status: 'BYPASS',
+      reason
+    });
+  });
+});
+
+describe('applyCdnCacheHeaders', () => {
+  it('writes a shareable plan onto the response', () => {
+    const response = applyCdnCacheHeaders(
+      html(),
+      cdnCacheHeaders({ lookup: { cacheable: true }, store: { cacheable: true }, policy: POLICY })
+    );
+    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+    expect(response.headers.get(CDN_CACHE_CONTROL_HEADER)).toBe(
+      'public, max-age=600, stale-while-revalidate=3600'
+    );
+    expect(response.headers.get('cache-tag')).toBe(`home,${ANON_HTML_CACHE_TAG}`);
+    expect(response.headers.get('x-weeb-cache')).toBe('CDN');
+    expect(response.headers.has('x-weeb-cache-reason')).toBe(false);
+  });
+
+  it('strips any CDN directive and tag a bypassed response arrived with', () => {
+    const response = applyCdnCacheHeaders(
+      html({
+        headers: {
+          'cache-control': 'public, max-age=60',
+          [CDN_CACHE_CONTROL_HEADER]: 'public, max-age=60',
+          'cdn-cache-control': 'public, max-age=60',
+          'cache-tag': 'home'
+        }
+      }),
+      cdnCacheHeaders({
+        lookup: { cacheable: false, reason: 'auth-cookie' },
+        store: { cacheable: false, reason: 'auth-cookie' },
+        policy: POLICY
+      })
+    );
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.has(CDN_CACHE_CONTROL_HEADER)).toBe(false);
+    expect(response.headers.has('cdn-cache-control')).toBe(false);
+    expect(response.headers.has('cache-tag')).toBe(false);
+    expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    expect(response.headers.get('x-weeb-cache-reason')).toBe('auth-cookie');
+  });
+
+  it('keeps a public endpoint\'s own Cache-Control when it is not personal', () => {
+    const response = applyCdnCacheHeaders(
+      new Response('<urlset/>', { headers: { 'cache-control': 'public, max-age=3600, s-maxage=21600' } }),
+      cdnCacheHeaders({
+        lookup: { cacheable: false, reason: 'route' },
+        store: { cacheable: false, reason: 'route' },
+        policy: null
+      })
+    );
+    expect(response.headers.get('cache-control')).toBe('public, max-age=3600, s-maxage=21600');
   });
 });

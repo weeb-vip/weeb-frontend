@@ -85,6 +85,113 @@ The project uses Astro's SSR capabilities with the Cloudflare adapter, providing
 - Automatic static asset optimization
 - Dynamic route handling
 
+### Signed-out HTML cache and Smart Placement
+
+The Cloudflare build caches signed-out HTML for the routes in
+`CACHEABLE_ROUTES` (`src/hooks.server.ts`). Where it caches is the Pages
+environment variable `EDGE_HTML_CACHE`, read at request time:
+
+| Value | Store | Notes |
+| --- | --- | --- |
+| unset / `cache-api` | Workers Cache API, named cache `weeb-anon-html`, looked up inside the function | Default. Lives in the data center the function runs in, so it **must not** be combined with Smart Placement: hits would be served from near the gateway. |
+| `cdn` | The weeb.vip zone cache, in front of Pages | Hits never start the function, are served from the visitor's colo, and are unaffected by placement. **Requires the two zone cache rules below.** |
+| `off` | Nothing | Pre-cache behaviour. |
+
+Any other value falls back to `cache-api`. Pages environment variables apply
+to the next deployment, so a change needs a redeploy (or "Retry deployment").
+
+In `cdn` mode a cacheable anonymous render carries:
+
+- `Cloudflare-CDN-Cache-Control: public, max-age=<ttl>, stale-while-revalidate=<swr>`
+  (the zone cache reads it ahead of `Cache-Control` and strips it before the browser),
+- `Cache-Control: private, no-cache` (browsers revalidate; adapter-cloudflare's
+  in-function `caches.default` refuses it -- it would otherwise replay the page
+  to signed-in visitors before our hook runs),
+- `Cache-Tag: <route tags>,anon-html`,
+- `x-weeb-cache: CDN`. Whether a given copy came from the cache is
+  `cf-cache-status` (HIT / MISS / EXPIRED / UPDATING / REVALIDATED). A hit
+  replays the stored headers, so it still reads `x-weeb-cache: CDN`.
+
+Signed-in, Save-Data, Authorization and Set-Cookie renders get
+`Cache-Control: private, no-store` and never a CDN directive; other
+non-cacheable responses (POST, `__data.json`, unlisted routes, 404s) keep
+their own `Cache-Control`.
+
+#### Zone cache rules for `cdn` mode (weeb.vip zone -> Caching -> Cache Rules)
+
+The CDN key is the URL alone; it cannot see cookies. The bypass rule is the
+only thing that keeps a signed-in visitor from being served the anonymous
+page on a hit, because on a hit no code of ours runs. Create both rules
+**before** setting `EDGE_HTML_CACHE=cdn`, and keep rule 2 below rule 1 (for
+conflicting settings the last matching rule wins).
+
+1. **weeb.vip HTML: eligible, origin-controlled**
+   - Expression:
+     `(http.host eq "weeb.vip" and not starts_with(http.request.uri.path, "/_app/"))`
+   - Cache eligibility: **Eligible for cache**
+   - Edge TTL: **Use cache-control header if present, bypass cache if not**
+     (never "Ignore cache-control header": that would cache every page,
+     including signed-in ones, and override `Cloudflare-CDN-Cache-Control`)
+   - Browser TTL: **Respect origin TTL**
+   - Serve stale content while revalidating: leave on (default)
+   - Cache key: defaults (query string included)
+2. **weeb.vip: bypass for sessions, Save-Data, Authorization** (placed after rule 1)
+   - Expression:
+     ```
+     (http.host eq "weeb.vip" and (
+       http.cookie contains "auth" or http.cookie contains "token" or
+       http.cookie contains "Token" or http.cookie contains "session" or
+       http.cookie contains "user" or
+       len(http.request.headers["save-data"]) > 0 or
+       len(http.request.headers["authorization"]) > 0))
+     ```
+     The substrings cover every name in `src/lib/utils/auth-cookie-names.ts`
+     (`auth_token`, `access_token`, `authToken`, `refresh_token`,
+     `refreshToken`, `session`, `auth`, `user`). They over-match on purpose:
+     a false bypass costs one render, a false hit shows a signed-in visitor the
+     anonymous page. If a cookie name is added there, add it here.
+   - Cache eligibility: **Bypass cache**
+
+Rule 1 also makes the already-public responses (sitemaps, `robots.txt`,
+`/og/<id>`) cacheable at the zone by their own `s-maxage`; they are the same
+for every visitor.
+
+#### Purging on deploy
+
+The zone cache does not know about deployments, and HTML from the previous
+build references `/_app/immutable` chunks the new deployment no longer
+serves. The deploy workflow purges the `anon-html` tag after a production
+deploy when the repository secret `CLOUDFLARE_ZONE_ID` is set, using
+`CLOUDFLARE_PURGE_TOKEN` if present, otherwise `CLOUDFLARE_API_TOKEN`; the
+token needs **Zone -> Cache Purge -> Purge** on weeb.vip. Without the secret
+the step only warns, which is harmless in `cache-api` mode (that store is
+keyed by version) but not in `cdn` mode. To purge by hand: Caching ->
+Configuration -> Custom Purge -> Tag -> `anon-html`; or one route's tag
+(`home`, `airing`, `show:<slug>`, ...).
+
+#### Smart Placement
+
+Pages Smart Placement (beta) moves where the function runs -- next to the
+gateway in Helsinki, so each GraphQL call stops paying the visitor-colo to
+Helsinki round trip. Zone cache hits are served before the function and
+placement, so it only helps once anonymous pages are in the zone cache. It
+is set per Pages project (dashboard: Workers & Pages -> weeb-production ->
+Settings -> Runtime -> Placement -> Smart), which covers production. A
+Wrangler file could scope it (`placement` is an inheritable key that
+`[env.preview]`/`[env.production]` may override), but adopting a Wrangler file
+makes it the source of truth for the whole project's configuration,
+production included, so this repo does not ship one. The adapter's
+`_routes.json` excludes every static file, so assets stay at the edge under
+placement; only requests that reach the function move.
+
+Rollout order: zone rules 1 and 2 -> `CLOUDFLARE_ZONE_ID` (and a purge-capable
+token) -> deploy this build -> `EDGE_HTML_CACHE=cdn` + redeploy -> check
+`cf-cache-status` and signed-in pages -> Smart Placement.
+
+Rollback, in reverse: Placement -> Default; `EDGE_HTML_CACHE` unset (or
+`cache-api`) + redeploy; purge tag `anon-html`; the rules can stay (with no
+`Cloudflare-CDN-Cache-Control` from the origin nothing HTML is cached by them).
+
 ### Troubleshooting
 
 #### Common Issues
