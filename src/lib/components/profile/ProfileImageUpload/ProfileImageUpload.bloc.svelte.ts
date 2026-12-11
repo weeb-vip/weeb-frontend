@@ -1,3 +1,5 @@
+import { CURRENT_USER_KEY } from '$lib/services/current-user-key';
+
 export type ProfileImageVariant = 'avatar' | 'banner';
 
 export interface Size {
@@ -151,8 +153,8 @@ const browserUploads: Record<ProfileImageVariant, UploadPort> = {
 
 /** The two cache writes this makes after a successful upload. */
 export interface QueryCachePort {
-  setQueryData: (key: unknown[], updater: (previous: any) => any) => void;
-  invalidateQueries: (filters: { queryKey: unknown[] }) => void;
+  setQueryData: (key: readonly unknown[], updater: (previous: any) => any) => void;
+  invalidateQueries: (filters: { queryKey: readonly unknown[] }) => void;
 }
 
 /** `window.innerWidth`/`innerHeight`, so the preview can be fitted without one. */
@@ -409,11 +411,11 @@ export class ProfileImageUploadBloc {
       this.#uploadError = null;
       // Merge rather than replace, so uploading one image does not drop the
       // other's URL from the cached user.
-      this.#inputs.cache?.setQueryData(['user'], (previous: any) => ({
+      this.#inputs.cache?.setQueryData(CURRENT_USER_KEY, (previous: any) => ({
         ...(previous ?? {}),
         ...data
       }));
-      this.#inputs.cache?.invalidateQueries({ queryKey: ['user'] });
+      this.#inputs.cache?.invalidateQueries({ queryKey: CURRENT_USER_KEY });
       // A beat of confirmation before the modal leaves, so the commit is not
       // just a spinner and then silence at the highest-stakes moment.
       this.#justSaved = true;

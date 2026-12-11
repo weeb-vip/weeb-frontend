@@ -115,7 +115,7 @@ describe('query keys', () => {
   const FIXED_START = new Date('2025-01-01T00:00:00.000Z');
   const FIXED_END = new Date('2025-01-08T00:00:00.000Z');
 
-  const cases: [string, () => { queryKey: unknown[] }, unknown[]][] = [
+  const cases: [string, () => { queryKey: readonly unknown[] }, unknown[]][] = [
     ['fetchHomePageData', () => queryOptions.fetchHomePageData(), ['homedata', { limit: 20 }]],
     [
       'fetchSeasonalAnime',
@@ -149,7 +149,7 @@ describe('query keys', () => {
         { startDate: '2025-01-01T00:00:00.000Z', endDate: undefined, days: 7, limit: 25 }
       ]
     ],
-    ['getUser', () => queryOptions.getUser(), ['user']],
+    ['getUser', () => queryOptions.getUser(), ['svelte', 'users', 'user']],
     [
       'fetchUserAnimeCount',
       () => queryOptions.fetchUserAnimeCount({ status: 'WATCHING' } as never),

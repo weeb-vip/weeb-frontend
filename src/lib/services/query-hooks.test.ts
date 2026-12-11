@@ -295,7 +295,7 @@ describe('useLogin', () => {
     expect(refreshTokenSimple).toHaveBeenCalledTimes(1);
   });
 
-  it('invalidates the user and content caches, legacy keys included', () => {
+  it('invalidates the user and content caches, legacy content keys included', () => {
     hooks.useLogin();
 
     lastMutation().onSuccess(credentials());
@@ -306,7 +306,6 @@ describe('useLogin', () => {
       queryKeys.users(),
       queryKeys.currentlyAiring(),
       queryKeys.homePageData(),
-      ['user'],
       ['user-animes'],
       ['currently-airing'],
       ['currentlyAiring'],

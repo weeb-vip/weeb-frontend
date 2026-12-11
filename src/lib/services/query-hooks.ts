@@ -14,7 +14,6 @@ import type {
   LoginInput,
   SigninResult,
   RegisterInput,
-  User,
   GetHomePageDataQuery,
   CurrentlyAiringQuery,
   GetAnimeDetailsByIdQuery,
@@ -28,7 +27,6 @@ import type {
 import {
   login as loginQuery,
   register as registerQuery,
-  getUser as getUserQuery,
   fetchHomePageData as homePageDataQuery,
   fetchCurrentlyAiring as currentlyAiringQuery,
   fetchDetails as detailsQuery,
@@ -42,7 +40,9 @@ import {
   deleteAnime as deleteAnimeQuery,
   refreshTokenSimple
 } from "./query-options";
+import { CURRENT_USER_KEY } from './current-user-key';
 import { initializeQueryClient } from './query-client';
+import { currentUserQueryOptions } from './current-user';
 import debug from "$lib/utils/debug";
 import { loggedInStore } from '$lib/stores/auth';
 import { TokenRefresher } from "./token_refresher";
@@ -62,7 +62,7 @@ const queryClient = initializeQueryClient();
 export const queryKeys = {
   all: ['svelte'] as const,
   users: () => [...queryKeys.all, 'users'] as const,
-  user: () => [...queryKeys.users(), 'user'] as const,
+  user: () => CURRENT_USER_KEY,
   anime: () => [...queryKeys.all, 'anime'] as const,
   animeDetail: (id: string) => [...queryKeys.anime(), 'detail', id] as const,
   homePageData: () => [...queryKeys.all, 'homePageData'] as const,
@@ -140,7 +140,6 @@ export function useLogin() {
         queryClient.invalidateQueries({ queryKey: queryKeys.users() });
         queryClient.invalidateQueries({ queryKey: queryKeys.currentlyAiring() });
         queryClient.invalidateQueries({ queryKey: queryKeys.homePageData() });
-        queryClient.invalidateQueries({ queryKey: ['user'] }); // Legacy key
         queryClient.invalidateQueries({ queryKey: ['user-animes'] }); // User anime lists
         queryClient.invalidateQueries({ queryKey: ['currently-airing'] }); // Legacy key
         queryClient.invalidateQueries({ queryKey: ['currentlyAiring'] }); // Homepage currently airing with dates
@@ -251,27 +250,13 @@ export function useResendVerificationEmail() {
 // USER QUERIES & MUTATIONS
 // ============================================================================
 
+/**
+ * The current user's query. Kept under this name for its callers; the options
+ * themselves live in `./current-user` so there is exactly one key and one
+ * staleTime for the record.
+ */
 export function userQueryOptions(enabled: boolean = true) {
-  return {
-    queryKey: queryKeys.user(),
-    queryFn: async (): Promise<User> => {
-      const queryConfig = getUserQuery();
-      return queryConfig.queryFn();
-    },
-    enabled,
-    staleTime: 5 * 60 * 1000, // 5 minutes
-    retry: (failureCount: number, error: any) => {
-      // Don't retry on auth errors
-      if (error?.status === 401 || error?.status === 403) {
-        return false;
-      }
-      // Don't retry on "Access denied" from user-service
-      if (error?.message?.includes('Access denied')) {
-        return false;
-      }
-      return failureCount < 1; // Only retry once
-    },
-  };
+  return currentUserQueryOptions(enabled);
 }
 
 export function useUser() {

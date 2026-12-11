@@ -6,7 +6,12 @@ import {
   type QueryObserverResult,
 } from '@tanstack/svelte-query';
 import { fromStore } from 'svelte/store';
-import { fetchFollowSettings, getUser, updateUserDetails } from '$lib/services/query-options';
+import { fetchFollowSettings, updateUserDetails } from '$lib/services/query-options';
+import {
+  CURRENT_USER_KEY,
+  fullCurrentUserQueryOptions,
+  isUserSummary,
+} from '$lib/services/current-user';
 import { Language, type UpdateUserInput } from '../../../gql/graphql';
 import { ACCENT_OPTIONS, type AccentOption } from '$lib/utils/accents';
 import { defaultQueryClient } from './MediaList.bloc.svelte';
@@ -47,7 +52,9 @@ export interface ProfileSettingsPort {
 }
 
 export const realProfileSettings: ProfileSettingsPort = {
-  user: () => getUser(),
+  // The whole row: a summary seeded from the layout's server load is not
+  // enough to fill this form, so it counts as stale here.
+  user: () => fullCurrentUserQueryOptions(),
   followSettings: () => fetchFollowSettings(),
   save: (input) => updateUserDetails().mutationFn(input),
 };
@@ -117,7 +124,7 @@ export class ProfileSettingsBloc {
             this.#success = 'Profile updated successfully!';
             this.#error = '';
             this.#edits = {};
-            queryClient.setQueryData(['user'], updated);
+            queryClient.setQueryData(CURRENT_USER_KEY, updated);
             queryClient.invalidateQueries({ queryKey: ['follow-settings'] });
             this.#clearConfirmationLater();
           },
@@ -140,12 +147,19 @@ export class ProfileSettingsBloc {
 
   // ── state the view renders ──────────────────────────────────
 
+  /**
+   * Loading also while the cache holds only the header's summary and the full
+   * row is on its way: the summary has no email or bio, and a form filled from
+   * it would offer to save blanks.
+   */
   get isLoading(): boolean {
-    return this.#user.current.isLoading;
+    const { isLoading, isFetching, data } = this.#user.current;
+    return isLoading || (isUserSummary(data) && isFetching);
   }
 
   get hasUser(): boolean {
-    return !!this.#user.current.data;
+    const data = this.#user.current.data;
+    return !!data && !isUserSummary(data);
   }
 
   /**

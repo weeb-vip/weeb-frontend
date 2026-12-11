@@ -1,5 +1,5 @@
 import { derived, fromStore, type Readable } from "svelte/store";
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery, type QueryClient } from "@tanstack/svelte-query";
 import { loggedInStore } from "$lib/stores/auth";
 import { userQueryOptions } from "$lib/services/query-hooks";
 import { openMobileDrawer } from "$lib/stores/mobileDrawer";
@@ -54,9 +54,16 @@ export const realAuthPrompt: AuthPromptPort = {
  * the view constructs its bloc in the init body rather than as a lazily
  * evaluated prop default.
  */
-export function createUserQuery(): UserQueryPort {
+export function createUserQuery({
+  auth = loggedInStore,
+  client,
+}: { auth?: Readable<{ isLoggedIn: boolean }>; client?: QueryClient } = {}): UserQueryPort {
+  // The shared current-user query (one key, five-minute staleTime), so the
+  // header, the drawer and the auth bootstrap make one request between them,
+  // and none at all when the root layout seeded the record from SSR.
   return createQuery(
-    derived(loggedInStore, (state) => userQueryOptions(state.isLoggedIn)),
+    derived(auth, (state) => userQueryOptions(state.isLoggedIn)),
+    client,
   ) as unknown as UserQueryPort;
 }
 

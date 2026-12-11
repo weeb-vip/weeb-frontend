@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { CURRENT_USER_KEY } from '$lib/services/current-user-key';
 import { QueryClient } from '@tanstack/svelte-query';
 import {
   ProfilePageBloc,
@@ -44,7 +45,7 @@ const idle = (key: string) => ({ queryKey: [key], queryFn: NEVER, enabled: false
 
 function idlePort(): ProfileDataPort {
   return {
-    user: () => idle('user'),
+    user: () => ({ ...idle('user'), queryKey: CURRENT_USER_KEY }),
     watching: () => idle('watching'),
     reading: () => idle('reading'),
     animeCounts: () => idle('animeCounts'),
@@ -192,7 +193,7 @@ describe('the real ports, which name what the server prefetched', () => {
   });
 
   it('keys the identity query the way the header does, so the two share a cache entry', () => {
-    expect(realProfileData.user().queryKey).toEqual(['user']);
+    expect(realProfileData.user().queryKey).toEqual(CURRENT_USER_KEY);
   });
 
   it('keys the airing query on the window it was given', () => {
@@ -269,7 +270,7 @@ describe('identity', () => {
 
   it('is loading only while the identity query is in flight with nothing to show', () => {
     const bloc = makeBloc({
-      data: { user: () => ({ queryKey: ['user'], queryFn: NEVER, retry: false }) },
+      data: { user: () => ({ queryKey: CURRENT_USER_KEY, queryFn: NEVER, retry: false }) },
     });
 
     expect(bloc.isUserLoading).toBe(true);
@@ -279,7 +280,7 @@ describe('identity', () => {
     // The query may still be revalidating; the header is not a skeleton.
     const bloc = makeBloc({
       ssr: ssr({ user }),
-      data: { user: () => ({ queryKey: ['user'], queryFn: NEVER, retry: false }) },
+      data: { user: () => ({ queryKey: CURRENT_USER_KEY, queryFn: NEVER, retry: false }) },
     });
 
     expect(bloc.isUserLoading).toBe(false);
@@ -1023,9 +1024,24 @@ describe('the payload paints the first frame and the query supersedes it', () =>
     const bloc = makeBloc({ ssr: ssr({ user: { username: 'from-server' } }), queryClient: client });
     expect(bloc.username).toBe('from-server');
 
-    client.setQueryData(['user'], { username: 'from-client' });
+    client.setQueryData(CURRENT_USER_KEY, { username: 'from-client' });
 
     await vi.waitFor(() => expect(bloc.username).toBe('from-client'));
+  });
+
+  it('replaces the header summary the root layout seeded with its own full row', () => {
+    const client = inertClient();
+    // What the root layout writes from its server load: no email, no bio.
+    client.setQueryData(CURRENT_USER_KEY, { id: 'u1', username: 'ada', firstname: 'Ada', lastname: 'L' });
+
+    const bloc = makeBloc({
+      ssr: ssr({ user: { id: 'u1', username: 'ada', email: 'a@example.com', bannerImageUrl: 'b.png' } }),
+      queryClient: client,
+    });
+
+    // initialData alone would be ignored here: the key already held the summary.
+    expect(bloc.user.bannerImageUrl).toBe('b.png');
+    expect(client.getQueryData(CURRENT_USER_KEY)).toMatchObject({ email: 'a@example.com' });
   });
 
   it('rebuilds the shelves from the newer airing response, dropping the old rows', async () => {
@@ -1045,7 +1061,7 @@ describe('the payload paints the first frame and the query supersedes it', () =>
     const bloc = makeBloc({
       data: {
         user: () => ({
-          queryKey: ['user'],
+          queryKey: CURRENT_USER_KEY,
           queryFn: async () => ({ username: 'fetched' }),
           retry: false,
         }),

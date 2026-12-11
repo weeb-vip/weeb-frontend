@@ -2,6 +2,8 @@ import { goto } from '$app/navigation';
 import { loggedInStore } from '$lib/stores/auth';
 import { AuthStorage } from '$lib/utils/auth-storage';
 import { logout } from '$lib/services/query-options';
+import { getQueryClient } from '$lib/services/query-client';
+import { forgetCurrentUser } from '$lib/services/current-user';
 
 /**
  * Ending the session on the server: the GraphQL mutation and the local
@@ -39,6 +41,9 @@ export const realSession: SessionPort = {
   clear() {
     AuthStorage.logout();
     loggedInStore.logout();
+    // The record is cached for minutes now; whoever signs in next in this tab
+    // must not see it.
+    forgetCurrentUser(getQueryClient());
   }
 };
 
