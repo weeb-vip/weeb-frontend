@@ -10,7 +10,10 @@ import {
   EDGE_CACHE_HEADER,
   EDGE_CACHE_REASON_HEADER,
   EDGE_CLIENT_CACHE_CONTROL,
+  applyCdnCacheHeaders,
+  cdnCacheHeaders,
   edgeCacheFrom,
+  edgeCacheMode,
   edgeCacheKey,
   edgeFreshness,
   edgeLookupDecision,
@@ -316,14 +319,25 @@ export const handle: Handle = async ({ event, resolve }) => {
   };
 
   // The Cloudflare build's counterpart to the Redis cache above: signed-out
-  // HTML for the same CACHEABLE_ROUTES, in the Workers Cache API. Only where
+  // HTML for the same CACHEABLE_ROUTES, either in the Workers Cache API or in
+  // the zone's CDN cache in front of Pages, by EDGE_HTML_CACHE. Only where
   // there is no adapter cache (`pageCache` wins if both somehow exist), so the
   // Knative build takes exactly the path it took before. See
-  // $lib/server/edge-cache for why this is the Cache API and not an s-maxage
-  // header, and for what keys and excludes an entry.
+  // $lib/server/edge-cache for the two modes, why neither may emit a public
+  // Cache-Control, and what keys and excludes an entry.
   const edge = pageCache ? null : edgeCacheFrom(event.platform);
   if (!edge) {
     return finish(await render());
+  }
+
+  const mode = edgeCacheMode(env.EDGE_HTML_CACHE);
+  // `off` is the pre-cache behaviour: nothing stored anywhere, and HTML keeps
+  // whatever Cache-Control it had (none), so the adapter does not store it.
+  if (mode === 'off') {
+    const response = finish(await render());
+    response.headers.set(EDGE_CACHE_HEADER, 'BYPASS');
+    response.headers.set(EDGE_CACHE_REASON_HEADER, 'disabled');
+    return response;
   }
 
   const requestUrl = new URL(request.url);
@@ -339,6 +353,21 @@ export const handle: Handle = async ({ event, resolve }) => {
     saveData,
     policy: edgePolicy
   });
+
+  // The zone cache, not this function, answers a hit in this mode: all that is
+  // decided here is whether the render is labelled shareable. Same two
+  // decisions as the Cache API path, so the two modes cache the same things.
+  if (mode === 'cdn') {
+    const response = finish(await render());
+    const plan = cdnCacheHeaders({
+      lookup: decision,
+      store: decision.cacheable
+        ? edgeStoreDecision(response, { isAnonymous, refreshed: !!needsRefresh })
+        : decision,
+      policy: edgePolicy
+    });
+    return applyCdnCacheHeaders(response, plan);
+  }
 
   if (!decision.cacheable || !edgePolicy) {
     const response = finish(await render());

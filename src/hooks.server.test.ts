@@ -1196,3 +1196,164 @@ describe('Cloudflare edge cache', () => {
     expect(response.headers.has('Cache-Control')).toBe(false);
   });
 });
+
+// ---------------------------------------------- Cloudflare edge cache: modes
+
+/**
+ * EDGE_HTML_CACHE picks the store. The hook reads it per request from
+ * `$env/dynamic/private`, so each test loads a fresh hook against a mocked env.
+ */
+async function loadHandleWithEnv(vars: Record<string, string | undefined>) {
+  vi.resetModules();
+  vi.doMock('$env/dynamic/private', () => ({ env: vars }));
+  try {
+    return (await import('./hooks.server')).handle;
+  } finally {
+    vi.doUnmock('$env/dynamic/private');
+  }
+}
+
+describe('Cloudflare edge cache, cdn mode', () => {
+  it.each([
+    ['/', 12 * 3600, 24 * 3600, 'home'],
+    ['/airing', 12 * 3600, 24 * 3600, 'airing'],
+    ['/about', 24 * 3600, 24 * 3600, 'static'],
+    ['/search?q=a', 3600, 6 * 3600, 'search'],
+    ['/anime/frieren', 12 * 3600, 24 * 3600, 'show:frieren']
+  ] as const)(
+    'labels an anonymous %s shareable with its route’s ttl and swr, without touching the Cache API',
+    async (path, ttl, swr, tag) => {
+      const cf = makeCloudflarePlatform();
+      const handle = await loadHandleWithEnv({ EDGE_HTML_CACHE: 'cdn' });
+
+      const response = await handle({
+        event: makeEdgeEvent({ path, platform: cf.platform }),
+        resolve: makeResolve(htmlResponse())
+      } as any);
+      await cf.settle();
+
+      expect(response.headers.get('cloudflare-cdn-cache-control')).toBe(
+        `public, max-age=${ttl}, stale-while-revalidate=${swr}`
+      );
+      expect(response.headers.get('cache-tag')).toBe(`${tag},anon-html`);
+      expect(response.headers.get('cache-control')).toBe('private, no-cache');
+      expect(response.headers.get('x-weeb-cache')).toBe('CDN');
+      expect(cf.platform.caches.open).not.toHaveBeenCalled();
+    }
+  );
+
+  it('renders every request itself: the zone answers hits, not the function', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandleWithEnv({ EDGE_HTML_CACHE: 'cdn' });
+    const resolve = makeResolve(htmlResponse());
+
+    await handle({ event: makeEdgeEvent({ path: '/', platform: cf.platform }), resolve } as any);
+    const resolve2 = makeResolve(htmlResponse());
+    await handle({ event: makeEdgeEvent({ path: '/', platform: cf.platform }), resolve: resolve2 } as any);
+
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(resolve2).toHaveBeenCalledOnce();
+    expect(cf.store.size).toBe(0);
+  });
+
+  it.each([
+    ...AUTH_COOKIE_NAMES.map((name) => `${name}=${FRESH}`),
+    ...LEGACY_AUTH_COOKIE_NAMES.map((name) => `${name}=x`),
+    // An expired token is still a cookie the CDN rule bypasses on; the render
+    // must not be shareable either.
+    `auth_token=${EXPIRED}`
+  ])('never labels a request with %s shareable', async (cookie) => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandleWithEnv({ EDGE_HTML_CACHE: 'cdn' });
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', cookie, platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('<html>signed in</html>'))
+    } as any);
+
+    expect(response.headers.has('cloudflare-cdn-cache-control')).toBe(false);
+    expect(response.headers.has('cache-tag')).toBe(false);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    expect(response.headers.get('x-weeb-cache-reason')).toBe('auth-cookie');
+  });
+
+  it.each([
+    ['Save-Data', { headers: { 'save-data': 'on' } }, 'save-data', 'private, no-store'],
+    ['Authorization', { headers: { authorization: 'Bearer x' } }, 'authorization', 'private, no-store'],
+    ['a POST', { method: 'POST' }, 'method', null],
+    ['a __data.json request', { isDataRequest: true }, 'data-request', null],
+    ['an unlisted route', { path: '/u/someone' }, 'route', null]
+  ] as const)('%s is not shareable', async (_label, opts, reason, cacheControl) => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandleWithEnv({ EDGE_HTML_CACHE: 'cdn' });
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', ...opts, platform: cf.platform }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+
+    expect(response.headers.has('cloudflare-cdn-cache-control')).toBe(false);
+    expect(response.headers.get('cache-control')).toBe(cacheControl);
+    expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    expect(response.headers.get('x-weeb-cache-reason')).toBe(reason);
+  });
+
+  it('does not share a response that sets a cookie, nor a 404', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandleWithEnv({ EDGE_HTML_CACHE: 'cdn' });
+
+    const setsCookie = await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('x', { headers: { 'set-cookie': 'a=b; Path=/' } }))
+    } as any);
+    const missing = await handle({
+      event: makeEdgeEvent({ path: '/anime/missing', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('gone', { status: 404 }))
+    } as any);
+
+    for (const response of [setsCookie, missing]) {
+      expect(response.headers.has('cloudflare-cdn-cache-control')).toBe(false);
+      expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    }
+    expect(setsCookie.headers.get('cache-control')).toBe('private, no-store');
+    expect(missing.headers.get('x-weeb-cache-reason')).toBe('status');
+  });
+});
+
+describe('Cloudflare edge cache, mode switch', () => {
+  it.each([{}, { EDGE_HTML_CACHE: '' }, { EDGE_HTML_CACHE: 'cache-api' }, { EDGE_HTML_CACHE: 'bogus' }])(
+    'uses the Cache API for %j',
+    async (vars) => {
+      const cf = makeCloudflarePlatform();
+      const handle = await loadHandleWithEnv(vars);
+
+      const response = await handle({
+        event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+        resolve: makeResolve(htmlResponse())
+      } as any);
+      await cf.settle();
+
+      expect(response.headers.get('x-weeb-cache')).toBe('MISS');
+      expect(response.headers.has('cloudflare-cdn-cache-control')).toBe(false);
+      expect(cf.store.size).toBe(1);
+    }
+  );
+
+  it('caches nothing when off', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandleWithEnv({ EDGE_HTML_CACHE: 'off' });
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+    await cf.settle();
+
+    expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    expect(response.headers.get('x-weeb-cache-reason')).toBe('disabled');
+    expect(response.headers.has('cloudflare-cdn-cache-control')).toBe(false);
+    expect(response.headers.has('cache-control')).toBe(false);
+    expect(cf.platform.caches.open).not.toHaveBeenCalled();
+  });
+});

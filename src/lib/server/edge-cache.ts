@@ -5,34 +5,52 @@
  * `platform.cache`. Cloudflare Pages has no such thing, so there every page
  * was rendered fresh: ~650ms warm for the signed-out homepage, nearly all of
  * it GraphQL round trips from the visitor's colo to the gateway in Helsinki.
- * This module is the Cloudflare counterpart, built on the Workers Cache API
- * and used from `handle` in hooks.server.ts.
+ * This module is the Cloudflare counterpart, used from `handle` in
+ * hooks.server.ts. It has two interchangeable stores, chosen at runtime by
+ * the `EDGE_HTML_CACHE` variable (see `edgeCacheMode`):
  *
- * Why the Cache API and not `Cache-Control: s-maxage`:
+ * `cache-api` (the default): the Workers Cache API, in a named cache.
  *
- *   A header-driven cache keys on the URL and nothing else. adapter-cloudflare's
- *   own worker makes that concrete: it looks every request up in
- *   `caches.default` by its bare URL *before* SvelteKit (and so this hook) ever
- *   runs, and stores any response under 400 that carries a non-private
- *   Cache-Control. Emit `public, s-maxage` on the anonymous render and the next
- *   visitor to that URL gets it, signed in or not, without a single line of our
- *   code running to stop it. Here the lookup happens inside `handle`, after the
- *   request's cookies have been read, so a signed-in request never reaches the
- *   cache at all.
+ *   The lookup happens inside `handle`, after the request's cookies have been
+ *   read, so a signed-in request never reaches the cache at all. Its weakness
+ *   is where it lives: the Cache API stores in the data center the function
+ *   runs in, and is only consulted once the function is already running. With
+ *   Smart Placement on, that is next to the gateway rather than next to the
+ *   visitor, so every anonymous hit would pay the trip to the placed colo.
  *
- * Isolation from that adapter-level cache is therefore the whole point, and
- * it is kept two ways: entries live in a named cache (`caches.open`), which the
- * adapter never reads, under a synthetic key path no real request is routed
- * to; and every response this path returns carries `Cache-Control: private`,
- * which the adapter's own store refuses.
+ * `cdn`: the zone's CDN cache, in front of Pages.
+ *
+ *   On a proxied custom domain the zone's Cache Rules run before the request
+ *   reaches Pages, near the visitor, so a hit never starts the function and is
+ *   unaffected by where Smart Placement would have run it. The anonymous
+ *   render carries `Cloudflare-CDN-Cache-Control` (honoured by the zone cache,
+ *   stripped before the response reaches the browser) and `Cache-Tag` for
+ *   purging. The CDN key is the URL alone, so this mode is only safe with the
+ *   zone rules described in docs/DEPLOYMENT.md: a rule that makes weeb.vip
+ *   eligible for cache while respecting origin headers, and after it a rule
+ *   that bypasses the cache for any request carrying an auth cookie, an
+ *   Authorization header or Save-Data. Nothing in this worker can enforce that
+ *   on a hit, because on a hit this worker does not run.
+ *
+ * Both modes have to keep adapter-cloudflare's own cache out of it. Its worker
+ * looks every request up in `caches.default` by its bare URL *before*
+ * SvelteKit (and so this hook) runs, and stores any response under 400 whose
+ * `Cache-Control` is not private/no-cache/no-store. Emitting
+ * `Cache-Control: public, s-maxage` would hand the next visitor to that URL
+ * the anonymous page, signed in or not, from inside the function where no
+ * cookie rule can stop it. So every response either mode returns keeps
+ * `Cache-Control: private`, and the shareable directive travels only in the
+ * Cloudflare-specific header, which the adapter does not read.
  *
  * What is decided here, as pure functions so they can be tested without a
  * Workers runtime:
  *
+ *   - `edgeCacheMode`: which store, from the environment.
  *   - `edgeLookupDecision`: may this request be answered from, or stored into,
  *     the shared cache at all?
  *   - `edgeStoreDecision`: may this rendered response be stored?
- *   - `edgeCacheKey`: what the entry is keyed on.
+ *   - `cdnCacheHeaders`: the headers the `cdn` mode puts on a response.
+ *   - `edgeCacheKey`: what a Cache API entry is keyed on.
  *   - `edgeFreshness`: fresh, stale (serve and revalidate), or expired, from the
  *     policy table's ttl/swr. The Cache API ignores stale-while-revalidate, so
  *     the window is tracked here with a stored-at timestamp.
@@ -49,7 +67,55 @@ const STORED_AT_HEADER = 'x-weeb-cache-stored-at';
 const EDGE_CACHE_NAME = 'weeb-anon-html';
 const KEY_PREFIX = '/__weeb-anon-html';
 
-export type EdgeCacheStatus = 'HIT' | 'STALE' | 'MISS' | 'BYPASS';
+/**
+ * `CDN`: the response was handed to the zone cache as shareable; whether this
+ * particular copy came from it is `cf-cache-status` (HIT, MISS, STALE,
+ * REVALIDATED, EXPIRED, UPDATING), which only the zone can know. A CDN hit
+ * replays the stored headers, so it still reads `CDN` here.
+ */
+export type EdgeCacheStatus = 'HIT' | 'STALE' | 'MISS' | 'BYPASS' | 'CDN';
+
+/**
+ * Where signed-out HTML is cached on the Cloudflare build.
+ *
+ * - `cache-api`: the Workers Cache API, looked up inside the function. The
+ *   default, and what shipped first.
+ * - `cdn`: the zone's CDN cache in front of Pages; requires the zone rules
+ *   in docs/DEPLOYMENT.md. The only mode that works with Smart Placement.
+ * - `off`: nothing is cached; every response is private.
+ *
+ * Anything unrecognised falls back to the default rather than to `cdn`: the
+ * mode that is unsafe without zone rules is never reached by a typo.
+ */
+export type EdgeCacheMode = 'cache-api' | 'cdn' | 'off';
+
+export const EDGE_CACHE_MODE_DEFAULT: EdgeCacheMode = 'cache-api';
+
+export function edgeCacheMode(raw: string | null | undefined): EdgeCacheMode {
+  const value = (raw || '').trim().toLowerCase();
+  if (value === 'cdn' || value === 'off' || value === 'cache-api') return value;
+  return EDGE_CACHE_MODE_DEFAULT;
+}
+
+/**
+ * The zone cache reads this ahead of `Cache-Control` and does not forward it
+ * to the browser. adapter-cloudflare's worker reads only `Cache-Control`, so
+ * this is how a response can be shareable at the CDN while staying private to
+ * the adapter's in-function `caches.default`.
+ */
+export const CDN_CACHE_CONTROL_HEADER = 'Cloudflare-CDN-Cache-Control';
+
+/**
+ * Added to every shareable anonymous render alongside the route's own tags, so
+ * a deploy can purge all of them at once: the CDN key carries no build
+ * version, and HTML from the previous build references /_app/immutable chunks
+ * the new deployment no longer serves.
+ */
+export const ANON_HTML_CACHE_TAG = 'anon-html';
+
+/** What browsers are told about any HTML this module answers. */
+export const PRIVATE_NO_STORE = 'private, no-store';
+
 
 export interface EdgeCachePolicy {
   ttl: number;
@@ -227,6 +293,97 @@ export function fromStoredResponse(cached: Response, now: number): Response {
  * which is what they effectively did before (the HTML carried no validator).
  */
 export const EDGE_CLIENT_CACHE_CONTROL = 'private, no-cache';
+
+export interface CdnCacheHeaders {
+  /** The browser-facing `Cache-Control`, or null to leave the response's own. */
+  cacheControl: string | null;
+  /** `Cloudflare-CDN-Cache-Control`, or null for "not shareable" (removed). */
+  cdnCacheControl: string | null;
+  /** `Cache-Tag`, or null to remove it. */
+  cacheTag: string | null;
+  status: Extract<EdgeCacheStatus, 'CDN' | 'BYPASS'>;
+  reason: string | null;
+}
+
+export interface CdnHeaderFacts {
+  /** `edgeLookupDecision` for the request. */
+  lookup: EdgeDecision;
+  /** `edgeStoreDecision` for the rendered response; ignored when lookup refused. */
+  store: EdgeDecision;
+  /** The CACHEABLE_ROUTES entry, when lookup allowed it. */
+  policy: EdgeCachePolicy | null;
+}
+
+/**
+ * Lookup reasons that mean the response was rendered for, or may carry
+ * something about, one particular visitor. These are forced to
+ * `private, no-store` regardless of what the route or the response asked for,
+ * so no shared cache anywhere keeps them.
+ */
+const PERSONAL_REASONS: ReadonlySet<string> = new Set([
+  'auth-cookie',
+  'authorization',
+  'save-data',
+  'signed-in',
+  'refreshed',
+  'set-cookie'
+]);
+
+/**
+ * The headers the `cdn` mode puts on a response.
+ *
+ * Shareable only when both decisions allow it: the request is a signed-out,
+ * cookie-less, Save-Data-less GET of a CACHEABLE_ROUTES page, and what came
+ * back is a 200 text/html without Set-Cookie or a private/no-store of its own.
+ * Then the zone gets `public, max-age=<ttl>, stale-while-revalidate=<swr>` in
+ * the Cloudflare-only header (in a CDN-targeted header `max-age` *is* the
+ * shared lifetime; `s-maxage` would add nothing), and the browser keeps
+ * `private, no-cache` exactly as with the Cache API.
+ *
+ * Everything else loses any CDN directive. Personal renders (signed in, just
+ * refreshed, Save-Data, Authorization, a Set-Cookie) are pinned to `private, no-store`; the
+ * rest (POST, __data.json, unlisted routes, a 404) keep their own
+ * `Cache-Control`, because some of them -- sitemaps, robots.txt, OG images --
+ * deliberately publish one and are the same for everyone.
+ */
+export function cdnCacheHeaders(f: CdnHeaderFacts): CdnCacheHeaders {
+  const verdict = !f.lookup.cacheable ? f.lookup : f.store;
+  if (verdict.cacheable && f.policy) {
+    const tags = [...f.policy.tags, ANON_HTML_CACHE_TAG];
+    return {
+      cacheControl: EDGE_CLIENT_CACHE_CONTROL,
+      cdnCacheControl: `public, max-age=${f.policy.ttl}, stale-while-revalidate=${f.policy.swr}`,
+      cacheTag: [...new Set(tags)].join(','),
+      status: 'CDN',
+      reason: null
+    };
+  }
+  const reason = verdict.cacheable ? 'route' : verdict.reason;
+  return {
+    cacheControl: PERSONAL_REASONS.has(reason) ? PRIVATE_NO_STORE : null,
+    cdnCacheControl: null,
+    cacheTag: null,
+    status: 'BYPASS',
+    reason
+  };
+}
+
+/** Applies `cdnCacheHeaders` to a response the caller owns. */
+export function applyCdnCacheHeaders(response: Response, plan: CdnCacheHeaders): Response {
+  const h = response.headers;
+  if (plan.cacheControl) h.set('Cache-Control', plan.cacheControl);
+  if (plan.cdnCacheControl) h.set(CDN_CACHE_CONTROL_HEADER, plan.cdnCacheControl);
+  else {
+    h.delete(CDN_CACHE_CONTROL_HEADER);
+    h.delete('CDN-Cache-Control');
+  }
+  if (plan.cacheTag) h.set('Cache-Tag', plan.cacheTag);
+  else h.delete('Cache-Tag');
+  h.set(EDGE_CACHE_HEADER, plan.status);
+  if (plan.reason) h.set(EDGE_CACHE_REASON_HEADER, plan.reason);
+  else h.delete(EDGE_CACHE_REASON_HEADER);
+  return response;
+}
 
 /** Minimal structural view of adapter-cloudflare's `platform`. */
 interface CacheLike {
