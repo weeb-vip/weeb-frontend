@@ -104,6 +104,32 @@ describe('AuthInitializerBloc', () => {
       expect(session.setAuthInitialized).toHaveBeenCalledTimes(1);
     });
 
+    it('identifies from the record the server handed over, without fetching it', async () => {
+      const { bloc, session, users } = ports();
+
+      bloc.start(
+        ssr({ user: { id: 'u1', username: 'ada', firstname: 'Ada', lastname: 'L', profileImageUrl: null } })
+      );
+      await settle();
+
+      // The root layout seeded the query cache with the same record; asking
+      // getUserDetails again here was one of the duplicate requests per load.
+      expect(users.fetch).not.toHaveBeenCalled();
+      // No email in the SSR record, and setLoggedIn only sends defined fields,
+      // so the email already on the analytics profile is left as it is.
+      expect(session.setLoggedIn).toHaveBeenLastCalledWith({ id: 'u1', username: 'ada', email: undefined });
+      expect(session.setAuthInitialized).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to the cached query when the server sent no record', async () => {
+      const { bloc, users } = ports();
+
+      bloc.start(ssr({ user: null }));
+      await settle();
+
+      expect(users.fetch).toHaveBeenCalledTimes(1);
+    });
+
     it('marks the session signed in before the analytics fetch resolves', async () => {
       let release: () => void = () => {};
       const users = { fetch: vi.fn(() => new Promise<typeof USER>((resolve) => { release = () => resolve(USER); })) };

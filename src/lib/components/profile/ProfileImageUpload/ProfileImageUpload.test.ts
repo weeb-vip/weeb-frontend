@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { CURRENT_USER_KEY } from '$lib/services/current-user-key';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
@@ -418,7 +419,8 @@ describe('ProfileImageUploadBloc', () => {
         bannerUrl: 'old-banner.jpg',
         profileImageUrl: 'new.jpg'
       });
-      expect(cache.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['user'] });
+      expect(cache.setQueryData.mock.calls[0][0]).toEqual(CURRENT_USER_KEY);
+      expect(cache.invalidateQueries).toHaveBeenCalledWith({ queryKey: CURRENT_USER_KEY });
     });
 
     it('survives a page that handed over no cache', async () => {

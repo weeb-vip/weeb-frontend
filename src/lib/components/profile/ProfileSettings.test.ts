@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { CURRENT_USER_KEY } from '$lib/services/current-user-key';
+import { fullCurrentUserQueryOptions } from '$lib/services/current-user';
 import { QueryClient } from '@tanstack/svelte-query';
 import { Language } from '../../../gql/graphql';
 import { reactiveScope } from '../__tests__/reactive-scope.svelte';
@@ -37,7 +39,7 @@ function settingsPort(
 ): ProfileSettingsPort & { save: typeof save } {
   return {
     user: () => ({
-      queryKey: ['user'],
+      queryKey: CURRENT_USER_KEY,
       queryFn: async () => user,
       ...(user ? { initialData: user } : {})
     }),
@@ -139,6 +141,35 @@ describe('ProfileSettingsBloc', () => {
 
       expect(bloc.bioLength).toBe(12);
       expect(bloc.bioLimit).toBe(300);
+    });
+  });
+
+  describe('over the summary the root layout seeded', () => {
+    const SUMMARY = { id: 'u1', username: 'ada', firstname: 'Ada', lastname: 'Lovelace' };
+
+    it('is still loading while the full row is fetched, rather than offering blanks', async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      queryClient.setQueryData(CURRENT_USER_KEY, SUMMARY);
+      let answer!: (user: typeof SERVER_USER) => void;
+      const queryFn = vi.fn(() => new Promise<typeof SERVER_USER>((resolve) => (answer = resolve)));
+      const bloc = makeBloc({
+        queryClient,
+        settings: {
+          ...settingsPort(null),
+          user: () => ({ ...fullCurrentUserQueryOptions(), queryFn })
+        }
+      });
+      scopes.push(reactiveScope(() => bloc.isLoading, () => bloc.hasUser));
+
+      expect(bloc.isLoading).toBe(true);
+      expect(bloc.hasUser).toBe(false);
+      expect(bloc.canSave).toBe(false);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      answer(SERVER_USER);
+      await vi.waitFor(() => expect(bloc.hasUser).toBe(true));
+      expect(bloc.isLoading).toBe(false);
+      expect(bloc.form.email).toBe(SERVER_USER.email);
     });
   });
 
@@ -305,6 +336,24 @@ describe('ProfileSettingsBloc', () => {
 
       expect(bloc.successMessage).toBe('Profile updated successfully!');
       expect(bloc.errorMessage).toBe('');
+    });
+
+    it('writes the saved row under the shared current-user key', async () => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+      });
+      const bloc = makeBloc({ queryClient });
+
+      bloc.setField('bio', 'Still counting.');
+      bloc.submit();
+      await settle();
+
+      // The header and drawer read this key: the edit shows there with no refetch.
+      expect(queryClient.getQueryData(CURRENT_USER_KEY)).toMatchObject({
+        ...SERVER_USER,
+        bio: 'Still counting.'
+      });
+      expect(queryClient.getQueryData(['user'])).toBeUndefined();
     });
 
     it('takes the confirmation down after a while', async () => {

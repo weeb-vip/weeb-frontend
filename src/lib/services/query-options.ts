@@ -12,6 +12,7 @@
  * of `services/queries` ambiguous -- hence the names.
  */
 import { withPersistedQueries } from '$lib/services/api/graphql/persisted-fetch';
+import { CURRENT_USER_KEY } from './current-user-key';
 import request, {GraphQLClient} from "graphql-request";
 import debug from "$lib/utils/debug";
 import {AuthStorage} from "$lib/utils/auth-storage";
@@ -366,8 +367,10 @@ export const withAutoRefreshSSR = <T>(queryFn: (authToken?: string) => Promise<T
   return (cookieString?: string) => executeWithAutoRefreshSSR(queryFn, cookieString);
 };
 
+export { CURRENT_USER_KEY };
+
 export const getUser = () => ({
-  queryKey: ["user"],
+  queryKey: CURRENT_USER_KEY,
   // Typed by what the query selects rather than the full User type: the
   // follow-approval flag is read by its own query (fetchFollowSettings), so
   // the row here is the profile without it.

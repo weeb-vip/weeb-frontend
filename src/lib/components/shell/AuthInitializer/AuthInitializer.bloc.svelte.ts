@@ -4,8 +4,10 @@ import { loggedInStore, loginModalStore } from '$lib/stores/auth';
 import { preferencesStore } from '$lib/stores/preferences';
 import { AuthStorage } from '$lib/utils/auth-storage';
 import { TokenRefresher } from '$lib/services/token_refresher';
-import { refreshTokenSimple, getUser } from '$lib/services/query-options';
+import { refreshTokenSimple } from '$lib/services/query-options';
 import { getQueryClient } from '$lib/services/query-client';
+import { currentUserQueryOptions } from '$lib/services/current-user';
+import type { ServerUser } from '$lib/stores/server-auth';
 import debug from '$lib/utils/debug';
 
 /* ── Ports ───────────────────────────────────────────────────────────────── */
@@ -24,6 +26,11 @@ export interface SsrAuth {
   hasRefreshToken: boolean;
   /** The expiry, never the token itself -- that stays HttpOnly. */
   authTokenExpiresAt: number | null;
+  /**
+   * The visitor's own record, when the root layout's server load fetched it.
+   * The root layout seeds the query cache with it too.
+   */
+  user?: ServerUser | null;
 }
 
 /** The store every auth-aware surface renders from. */
@@ -38,7 +45,12 @@ export interface PreferencesInitPort {
   init(): void;
 }
 
-/** One-shot user fetch. Used on the SSR path purely to identify for analytics. */
+/**
+ * The current user, for analytics identification on the SSR path when the
+ * server did not hand over the record. Answered from the query cache: no
+ * request when the record is cached, and one shared with the header's query
+ * when it is not.
+ */
 export interface UserFetchPort {
   fetch(): Promise<AuthUser>;
 }
@@ -84,7 +96,9 @@ export interface AuthGlobalsPort {
 /* ── Real implementations ────────────────────────────────────────────────── */
 
 export const realUserFetch: UserFetchPort = {
-  fetch: () => getUser().queryFn(),
+  // ensureQueryData, not the bare queryFn: the bare call bypassed the cache and
+  // cost a getUserDetails request on every signed-in page load just to identify.
+  fetch: async () => (await getQueryClient().ensureQueryData(currentUserQueryOptions())) as AuthUser,
 };
 
 export const realTokenRefresh: TokenRefreshPort = {
@@ -125,7 +139,7 @@ export const windowAuthGlobals: AuthGlobalsPort = {
  * to run during component initialisation to find a client in context.
  */
 export function createSessionUserQuery(): UserQueryPort {
-  return createQuery(getUser(), getQueryClient()) as unknown as UserQueryPort;
+  return createQuery(currentUserQueryOptions(), getQueryClient()) as unknown as UserQueryPort;
 }
 
 /* ── Bloc ────────────────────────────────────────────────────────────────── */
@@ -144,8 +158,9 @@ export interface AuthInitializerDeps {
  * Bringing the session up on the client, by whichever of the two routes applies.
  *
  * With SSR auth data the server has already read the HttpOnly cookies, so the
- * session is settled from that and the user fetch is only for analytics
- * identification. Without it there is nothing to trust, so a user query decides:
+ * session is settled from that, and analytics identification reads the record
+ * the server handed over (or the query cache when it did not). Without it
+ * there is nothing to trust, so a user query decides:
  * it resolving means signed in, it failing means signed out and stale tokens
  * cleared. Either way `setAuthInitialized()` fires exactly once, because
  * everything gated on auth is waiting for it.
@@ -218,14 +233,16 @@ export class AuthInitializerBloc {
       debug.success('SSR data shows user is logged in');
 
       // Signed in now, not after a round trip: everything gated on the store
-      // (header, bell, feed, follow buttons) was waiting on the user fetch
-      // below, which exists only for analytics identification.
+      // (header, bell, feed, follow buttons) would otherwise wait on the
+      // identification below.
       this.#session.setLoggedIn();
 
-      // A failure here must not cost the visitor their session -- they are
+      // Identification only. The server's record when it sent one (no request
+      // at all); otherwise the cached query, shared with the header's. A
+      // failure here must not cost the visitor their session -- they are
       // logged in either way.
       try {
-        const user = await this.#users.fetch();
+        const user: AuthUser = ssrAuth.user ?? (await this.#users.fetch());
         this.#session.setLoggedIn({
           id: user.id,
           username: user.username,

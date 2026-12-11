@@ -5,6 +5,7 @@
   import { page } from '$app/stores';
   import { QueryClientProvider } from '@tanstack/svelte-query';
   import { getQueryClient, createQueryClient } from '$lib/services/query-client';
+  import { seedCurrentUser } from '$lib/services/current-user';
   import Header from '$lib/components/shell/Header';
   import Footer from '$lib/components/shell/Footer';
   import GlobalToaster from '$lib/components/shell/GlobalToaster';
@@ -47,6 +48,11 @@
   // the shared singleton; during SSR each layout render gets a fresh
   // client so per-user data never leaks between concurrent requests.
   const queryClient = browser ? getQueryClient() : createQueryClient();
+
+  // The server load already fetched the signed-in visitor's record; put it in
+  // the cache before the header, drawer and auth bootstrap mount, so none of
+  // them asks the user service again until it goes stale.
+  seedCurrentUser(queryClient, untrack(() => data.auth?.user));
 
   onMount(() => {
     initGlobalErrorHandlers();

@@ -3,13 +3,13 @@ import { resizeCdnUrl } from '$lib/utils/image';
 import { fromStore } from 'svelte/store';
 import { format } from 'date-fns';
 import {
-  getUser,
   fetchUserAnimes,
   fetchUserAnimeStatusCounts,
   fetchUserWorkStatusCounts,
   fetchUserWorks,
   fetchCurrentlyAiringWithDatesAndEpisodes,
 } from '$lib/services/query-options';
+import { fullCurrentUserQueryOptions, seedCurrentUser } from '$lib/services/current-user';
 import { GetImageFromAnime } from '$lib/services/utils';
 import { getAirTimeDisplay, findNextEpisode, getCurrentTime, parseAirTime } from '$lib/services/airTimeUtils';
 import { Status, WorkStatus } from '../../gql/graphql';
@@ -75,7 +75,9 @@ export interface ProfilePageDeps {
 }
 
 export const realProfileData: ProfileDataPort = {
-  user: () => getUser(),
+  // The whole row (bio, banner); a summary seeded by the root layout counts as
+  // stale here.
+  user: () => fullCurrentUserQueryOptions(),
   // Six, because six cards are rendered. These are the only entries whose
   // episodes are read -- for the next-episode line on each card.
   watching: () => fetchUserAnimes({ input: { status: Status.Watching, limit: 6, page: 1 } }),
@@ -130,6 +132,11 @@ export class ProfilePageBloc {
     const airingStart = ssr?.startDate ? new Date(ssr.startDate) : new Date(Date.now() - WEEK);
     const airingEnd = ssr?.endDate ? new Date(ssr.endDate) : new Date(Date.now() + WEEK);
 
+    // The user lives under the shared current-user key, which the root layout
+    // has usually seeded with its summary already -- and initialData is
+    // ignored once a key holds anything. Write the full row this page's load
+    // fetched over that summary, so it renders filled in and fetches nothing.
+    seedCurrentUser(queryClient, ssr?.user);
     this.#user = fromStore(
       createQuery({ ...data.user(), initialData: ssr?.user ?? undefined }, queryClient),
     );
