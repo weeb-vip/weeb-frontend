@@ -2,6 +2,7 @@ import { animeNotificationStore } from './animeNotifications';
 import { animeNotificationService, type AnimeForNotification } from '$lib/services/animeNotifications';
 import { authenticatedRequest } from '$lib/services/query-options';
 import { getCurrentlyAiringWithDates } from '$lib/services/api/graphql/queries';
+import { hourFloored, HOUR_MS } from '$lib/utils/cacheable-time';
 import { animeToast } from '$lib/utils/animeToast';
 import debug from '$lib/utils/debug';
 
@@ -175,7 +176,7 @@ class AnimeNotificationManager {
         const data = await authenticatedRequest(async (client) => {
           return client.request(getCurrentlyAiringWithDates, {
             input: {
-              startDate: new Date(Date.now() - 24 * 60 * 60 * 1000),
+              startDate: hourFloored(-24 * HOUR_MS),
               daysInFuture: 7
             },
             limit: 25
