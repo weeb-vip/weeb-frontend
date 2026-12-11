@@ -46,9 +46,13 @@
     links = [],
     /** "9.3" -- shown with a star. */
     score = null,
-    /** Global rank. */
+    /** MyAnimeList's rank; shown only in the top 100 (TitleHero.logic). */
     rank = null,
-    /** Type · year · count · status · studio, already resolved. */
+    /** What the rank counts among: anime, manga. */
+    rankNoun = 'anime',
+    /** Airing / Finished, as its own chip. */
+    status = null,
+    /** Type · year · length · studio, already resolved. */
     facts = [],
     genres = [],
     synopsis = null,
@@ -80,6 +84,8 @@
     links?: TitleLink[];
     score?: string | number | null;
     rank?: number | null;
+    rankNoun?: string;
+    status?: { label: string; airing: boolean } | null;
     facts?: (string | null | undefined | false)[];
     genres?: string[] | null;
     synopsis?: string | null;
@@ -164,6 +170,8 @@
       {links}
       {score}
       {rank}
+      {rankNoun}
+      {status}
       {facts}
       {genres}
       {synopsis}

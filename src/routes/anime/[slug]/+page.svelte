@@ -191,6 +191,7 @@
       links={bloc.heroLinks}
       score={anime.rating}
       rank={anime.ranking}
+      status={bloc.airing}
       facts={bloc.heroFacts}
       genres={anime.tags}
       synopsis={anime.description}

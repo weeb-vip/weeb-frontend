@@ -588,7 +588,7 @@ export class ShowContentBloc {
 
   // ── The title hero ────────────────────────────────────────
 
-  /** Type · year · episodes · status · studio. */
+  /** Type · year · length · studio. Status is `airing`, drawn as a chip. */
   get heroFacts(): string[] {
     return heroFacts(this.anime, this.studio);
   }

@@ -148,6 +148,7 @@
       links={bloc.heroLinks}
       score={bloc.score}
       rank={bloc.rank}
+      rankNoun="manga"
       facts={bloc.heroFacts}
       genres={bloc.heroGenres}
       synopsis={bloc.synopsis}

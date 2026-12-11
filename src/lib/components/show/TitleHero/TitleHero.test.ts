@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import TitleHero from './TitleHero.svelte';
-import { GENRE_LIMIT, visibleGenres } from './TitleHero.logic';
+import { GENRE_LIMIT, RANK_SHOWN, rankBadge, visibleGenres } from './TitleHero.logic';
 
 /**
  * The top of every title page. jsdom applies no CSS, so what is asserted here
@@ -86,17 +86,28 @@ describe('TitleHero', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
-  it('shows the score, the rank and each fact as its own item', () => {
+  it('shows the score, a top-100 rank, the status and each fact as its own item', () => {
     const { container } = mount({
       score: '9.3',
       rank: 1,
-      facts: ['TV', '2023', null, 'Finished', false, 'Madhouse'],
+      status: { label: 'Airing', airing: true },
+      facts: ['TV', '2023', null, false, 'Madhouse'],
     });
 
     expect(screen.getByText('9.3')).toBeInTheDocument();
-    expect(screen.getByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('#1 of all anime')).toBeInTheDocument();
+    expect(screen.getByText('Airing')).toBeInTheDocument();
     const facts = [...container.querySelectorAll('.th-facts span')].map((el) => el.textContent);
-    expect(facts).toEqual(['TV', '2023', 'Finished', 'Madhouse']);
+    expect(facts).toEqual(['TV', '2023', 'Madhouse']);
+  });
+
+  it('leaves out a rank past the top 100, and names what a rank counts among', () => {
+    const { unmount } = mount({ score: '6.5', rank: 8104 });
+    expect(screen.queryByText(/#8104/)).toBeNull();
+    unmount();
+
+    mount({ score: '8.9', rank: 42, rankNoun: 'manga' });
+    expect(screen.getByText('#42 of all manga')).toBeInTheDocument();
   });
 
   it('draws no rating row when there is nothing to put in it', () => {
@@ -153,5 +164,20 @@ describe('TitleHero', () => {
     const { container } = mount({ cover: '/cover.jpg' });
 
     expect(container.querySelector('.th-cover img')).toBeInTheDocument();
+  });
+});
+
+describe('rankBadge', () => {
+  it('names a rank in the top 100, and nothing past it', () => {
+    expect(rankBadge(1)).toBe('#1 of all anime');
+    expect(rankBadge(RANK_SHOWN, 'manga')).toBe(`#${RANK_SHOWN} of all manga`);
+    expect(rankBadge(RANK_SHOWN + 1)).toBeNull();
+    expect(rankBadge(8104)).toBeNull();
+  });
+
+  it('shows nothing for a missing or nonsense rank', () => {
+    expect(rankBadge(null)).toBeNull();
+    expect(rankBadge(undefined)).toBeNull();
+    expect(rankBadge(0)).toBeNull();
   });
 });
