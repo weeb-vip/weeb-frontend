@@ -175,21 +175,29 @@ Pages Smart Placement (beta) moves where the function runs -- next to the
 gateway in Helsinki, so each GraphQL call stops paying the visitor-colo to
 Helsinki round trip. Zone cache hits are served before the function and
 placement, so it only helps once anonymous pages are in the zone cache. It
-is set per Pages project (dashboard: Workers & Pages -> weeb-production ->
-Settings -> Runtime -> Placement -> Smart), which covers production. A
-Wrangler file could scope it (`placement` is an inheritable key that
-`[env.preview]`/`[env.production]` may override), but adopting a Wrangler file
-makes it the source of truth for the whole project's configuration,
-production included, so this repo does not ship one. The adapter's
+is set in `wrangler.toml` (`[placement] mode = "smart"`), which `wrangler pages
+deploy` reads from the repo root. The dashboard toggle (Settings -> Runtime ->
+Placement) failed with "An unknown error occurred" on every save, which is why
+the setting moved into the file.
+
+`wrangler.toml` is the source of truth for weeb-production once a deployment
+has used it: the dashboard shows placement, the compatibility date and plain
+variables read-only, and a plain variable set only in the dashboard is dropped
+on the next deploy. Every runtime variable (today only `EDGE_HTML_CACHE`) lives
+in its `[vars]`. Secrets are separate and unaffected (`OG_PROBE_SECRET` is
+synced by the workflow). Its `name` is `weeb-production`; a staging Pages
+project would need its own `[env.preview]`/name handling. The adapter's
 `_routes.json` excludes every static file, so assets stay at the edge under
 placement; only requests that reach the function move.
 
 Rollout order: zone rules 1 and 2 -> `CLOUDFLARE_ZONE_ID` (and a purge-capable
 token) -> deploy this build -> `EDGE_HTML_CACHE=cdn` + redeploy -> check
-`cf-cache-status` and signed-in pages -> Smart Placement.
+`cf-cache-status` and signed-in pages -> Smart Placement (`wrangler.toml`).
+Smart Placement needs up to 15 minutes of traffic before it moves the function.
 
-Rollback, in reverse: Placement -> Default; `EDGE_HTML_CACHE` unset (or
-`cache-api`) + redeploy; purge tag `anon-html`; the rules can stay (with no
+Rollback, in reverse: remove `[placement]` from `wrangler.toml` (or delete the
+file to hand settings back to the dashboard) + deploy; `EDGE_HTML_CACHE` set to
+`cache-api` + deploy; purge tag `anon-html`; the rules can stay (with no
 `Cloudflare-CDN-Cache-Control` from the origin nothing HTML is cached by them).
 
 ### Troubleshooting

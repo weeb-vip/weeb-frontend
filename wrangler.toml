@@ -1,0 +1,27 @@
+# Cloudflare Pages configuration for weeb-production.
+#
+# Once a deployment has used this file it is the source of truth for the
+# project: the dashboard shows these fields read-only, and a plain variable
+# that exists only in the dashboard is dropped on the next deploy. Put every
+# runtime variable here. Secrets are not affected (OG_PROBE_SECRET is synced
+# by the deploy workflow). Delete the file and redeploy to hand the settings
+# back to the dashboard; the last deployed values stay.
+#
+# See docs/DEPLOYMENT.md ("Signed-out HTML cache and Smart Placement").
+
+name = "weeb-production"
+pages_build_output_dir = "./.svelte-kit/cloudflare"
+# Matches the dashboard value this file replaced; bump deliberately.
+compatibility_date = "2025-09-19"
+
+# Run the SSR function near its backend (the gateway in Helsinki) instead of
+# the visitor's colo. Signed-out pages are served from the zone cache before
+# the function runs, so placement only affects renders that miss it.
+[placement]
+mode = "smart"
+
+[vars]
+# Signed-out HTML lives in the weeb.vip zone cache (needs the two zone cache
+# rules in docs/DEPLOYMENT.md). Must stay `cdn` while placement is smart: the
+# `cache-api` store would serve hits from the placed location.
+EDGE_HTML_CACHE = "cdn"
