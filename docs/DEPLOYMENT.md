@@ -175,8 +175,8 @@ Pages Smart Placement (beta) moves where the function runs -- next to the
 gateway in Helsinki, so each GraphQL call stops paying the visitor-colo to
 Helsinki round trip. Zone cache hits are served before the function and
 placement, so it only helps once anonymous pages are in the zone cache. It
-is set in `wrangler.toml` (`[placement] mode = "smart"`), which `wrangler pages
-deploy` reads from the repo root. The dashboard toggle (Settings -> Runtime ->
+is set in `wrangler.toml`, which `wrangler pages deploy` reads from the repo
+root. The dashboard toggle (Settings -> Runtime ->
 Placement) failed with "An unknown error occurred" on every save, which is why
 the setting moved into the file.
 
@@ -194,6 +194,15 @@ Rollout order: zone rules 1 and 2 -> `CLOUDFLARE_ZONE_ID` (and a purge-capable
 token) -> deploy this build -> `EDGE_HTML_CACHE=cdn` + redeploy -> check
 `cf-cache-status` and signed-in pages -> Smart Placement (`wrangler.toml`).
 Smart Placement needs up to 15 minutes of traffic before it moves the function.
+
+`mode = "smart"` never moved it here: after 30+ minutes there was no
+`cf-placement` header and signed-in renders stayed in the visitor's colo with
+unchanged timings. Smart learns from the function's subrequests, and
+gateway.weeb.vip is proxied by Cloudflare, so it looks equally close from every
+colo. The file therefore uses an explicit hint, `[placement] region =
+"gcp:europe-north1"` (Hamina, Finland, next to the Helsinki cluster). Check it
+with `curl -sI https://weeb.vip/profile -H 'Cookie: session=x' | grep -i
+cf-placement` (expect `remote-<colo>`), then compare signed-in timings.
 
 Rollback, in reverse: remove `[placement]` from `wrangler.toml` (or delete the
 file to hand settings back to the dashboard) + deploy; `EDGE_HTML_CACHE` set to

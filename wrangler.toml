@@ -17,11 +17,17 @@ compatibility_date = "2025-09-19"
 # Run the SSR function near its backend (the gateway in Helsinki) instead of
 # the visitor's colo. Signed-out pages are served from the zone cache before
 # the function runs, so placement only affects renders that miss it.
+#
+# An explicit region, not `mode = "smart"`: Smart never moved the function
+# (no cf-placement header, renders stayed in the visitor's colo), most likely
+# because gateway.weeb.vip is proxied by Cloudflare, so every colo looks close
+# to it. gcp:europe-north1 (Hamina, Finland) is the nearest cloud region to
+# the Helsinki cluster; the function runs in the Cloudflare colo closest to it.
 [placement]
-mode = "smart"
+region = "gcp:europe-north1"
 
 [vars]
 # Signed-out HTML lives in the weeb.vip zone cache (needs the two zone cache
-# rules in docs/DEPLOYMENT.md). Must stay `cdn` while placement is smart: the
+# rules in docs/DEPLOYMENT.md). Must stay `cdn` while placement is set: the
 # `cache-api` store would serve hits from the placed location.
 EDGE_HTML_CACHE = "cdn"
