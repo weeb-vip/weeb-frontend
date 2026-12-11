@@ -893,3 +893,306 @@ describe('page cache', () => {
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
   });
 });
+
+// ------------------------------------------------------------ Cloudflare edge cache
+
+/**
+ * adapter-cloudflare's platform, reduced to the Cache API and waitUntil. The
+ * cache is a Map keyed on the string key the hook passes, so a test can read
+ * back exactly what was stored and under which key.
+ */
+function makeCloudflarePlatform() {
+  const store = new Map<string, Response>();
+  const pending: Promise<unknown>[] = [];
+  const cache = {
+    match: vi.fn(async (key: string) => store.get(key)?.clone()),
+    put: vi.fn(async (key: string, response: Response) => {
+      // Read the body now, as the real put does, so a stream is not left open.
+      const body = await response.text();
+      store.set(key, new Response(body, response));
+    })
+  };
+  return {
+    store,
+    cache,
+    /** Let every waitUntil'd promise (the put, a revalidation) finish. */
+    settle: async () => {
+      while (pending.length) await pending.shift();
+    },
+    platform: {
+      caches: { open: vi.fn(async () => cache) },
+      ctx: { waitUntil: (promise: Promise<unknown>) => pending.push(promise) }
+    }
+  };
+}
+
+function makeEdgeEvent(
+  opts: { path?: string; cookie?: string; platform?: any; method?: string; headers?: Record<string, string>; isDataRequest?: boolean } = {}
+) {
+  const { method = 'GET', headers = {}, isDataRequest = false, ...rest } = opts;
+  const event = makeEvent(rest);
+  const reqHeaders = new Headers(headers);
+  if (rest.cookie) reqHeaders.set('cookie', rest.cookie);
+  event.request = new Request(event.url, { method, headers: reqHeaders });
+  event.isDataRequest = isDataRequest;
+  event.isSubRequest = false;
+  return event;
+}
+
+function htmlResponse(body = '<html>anon</html>', init: ResponseInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set('content-type', 'text/html');
+  return new Response(body, { status: 200, ...init, headers });
+}
+
+describe('Cloudflare edge cache', () => {
+  it('renders a signed-out GET once, stores it, then serves it without rendering', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+
+    const first = await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+    await cf.settle();
+
+    expect(first.headers.get('x-weeb-cache')).toBe('MISS');
+    expect(cf.store.size).toBe(1);
+    const [key] = cf.store.keys();
+    expect(key).toMatch(/^https:\/\/weeb\.vip\/__weeb-anon-html\/[^/]+\/$/);
+    // Stored with the policy's ttl + swr and its tags.
+    expect(cf.store.get(key)!.headers.get('cache-control')).toBe(`public, max-age=${12 * 3600 + 24 * 3600}`);
+    expect(cf.store.get(key)!.headers.get('cache-tag')).toBe('home');
+
+    const resolve = makeResolve(htmlResponse('<html>should not render</html>'));
+    const second = await handle({ event: makeEdgeEvent({ path: '/', platform: cf.platform }), resolve } as any);
+
+    expect(resolve).not.toHaveBeenCalled();
+    expect(second.headers.get('x-weeb-cache')).toBe('HIT');
+    expect(await second.text()).toBe('<html>anon</html>');
+    // Security headers come from the stored copy.
+    expect(second.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  it('never lets adapter-cloudflare cache the response under the bare URL', async () => {
+    // Its worker stores any non-private Cache-Control response in caches.default
+    // and serves it before this hook runs, to every visitor.
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+
+    const miss = await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+    await cf.settle();
+    const hit = await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve()
+    } as any);
+
+    for (const response of [miss, hit]) {
+      expect(response.headers.get('cache-control')).toMatch(/\bprivate\b/);
+      expect(response.headers.has('cache-tag')).toBe(false);
+    }
+  });
+
+  it.each([
+    ...AUTH_COOKIE_NAMES.map((name) => `${name}=${FRESH}`),
+    ...LEGACY_AUTH_COOKIE_NAMES.map((name) => `${name}=x`)
+  ])('a request with %s is never served the shared copy nor stored', async (cookie) => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+
+    // Prime the cache with the anonymous render.
+    await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+    await cf.settle();
+    cf.cache.match.mockClear();
+    cf.cache.put.mockClear();
+
+    const resolve = makeResolve(htmlResponse('<html>signed in</html>'));
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', cookie, platform: cf.platform }),
+      resolve
+    } as any);
+    await cf.settle();
+
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(await response.text()).toBe('<html>signed in</html>');
+    expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    expect(response.headers.get('x-weeb-cache-reason')).toBe('auth-cookie');
+    expect(cf.cache.match).not.toHaveBeenCalled();
+    expect(cf.cache.put).not.toHaveBeenCalled();
+  });
+
+  it('does not store a response that sets a cookie', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('x', { headers: { 'set-cookie': 'a=b; Path=/' } }))
+    } as any);
+    await cf.settle();
+
+    expect(cf.cache.put).not.toHaveBeenCalled();
+    expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    expect(response.headers.get('x-weeb-cache-reason')).toBe('set-cookie');
+  });
+
+  it.each([
+    ['a POST', { method: 'POST' }, 'method'],
+    ['a non-cacheable route', { path: '/profile-of/someone' }, 'route'],
+    ['Save-Data', { headers: { 'save-data': 'on' } }, 'save-data'],
+    ['a __data.json request', { isDataRequest: true }, 'data-request']
+  ] as const)('%s bypasses without touching the cache', async (_label, opts, reason) => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+    const resolve = makeResolve(htmlResponse());
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', ...opts, platform: cf.platform }),
+      resolve
+    } as any);
+    await cf.settle();
+
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(response.headers.get('x-weeb-cache')).toBe('BYPASS');
+    expect(response.headers.get('x-weeb-cache-reason')).toBe(reason);
+    expect(cf.cache.match).not.toHaveBeenCalled();
+    expect(cf.cache.put).not.toHaveBeenCalled();
+  });
+
+  it('keeps query-string variants apart', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+
+    await handle({
+      event: makeEdgeEvent({ path: '/search?q=a', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('results for a'))
+    } as any);
+    await cf.settle();
+
+    const resolve = makeResolve(htmlResponse('results for b'));
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/search?q=b', platform: cf.platform }),
+      resolve
+    } as any);
+
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(await response.text()).toBe('results for b');
+    expect(response.headers.get('x-weeb-cache')).toBe('MISS');
+  });
+
+  it('does not store a 404', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/anime/missing', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('gone', { status: 404 }))
+    } as any);
+    await cf.settle();
+
+    expect(cf.cache.put).not.toHaveBeenCalled();
+    expect(response.status).toBe(404);
+    expect(response.headers.get('x-weeb-cache-reason')).toBe('status');
+  });
+
+  it('serves a stale copy and re-renders it in the background', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(t0);
+
+    await handle({
+      event: makeEdgeEvent({ path: '/about', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('old'))
+    } as any);
+    await cf.settle();
+
+    // /about: ttl one day, swr one day. Past the ttl, inside the swr window.
+    now.mockReturnValue(t0 + 25 * 3600 * 1000);
+    const resolve = makeResolve(htmlResponse('new'));
+    const stale = await handle({
+      event: makeEdgeEvent({ path: '/about', platform: cf.platform }),
+      resolve
+    } as any);
+
+    expect(stale.headers.get('x-weeb-cache')).toBe('STALE');
+    expect(await stale.text()).toBe('old');
+    await cf.settle();
+    expect(resolve).toHaveBeenCalledOnce();
+
+    const fresh = await handle({
+      event: makeEdgeEvent({ path: '/about', platform: cf.platform }),
+      resolve: makeResolve()
+    } as any);
+    expect(fresh.headers.get('x-weeb-cache')).toBe('HIT');
+    expect(await fresh.text()).toBe('new');
+  });
+
+  it('re-renders once an entry is past ttl + swr', async () => {
+    const cf = makeCloudflarePlatform();
+    const handle = await loadHandle();
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(t0);
+
+    await handle({
+      event: makeEdgeEvent({ path: '/about', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('old'))
+    } as any);
+    await cf.settle();
+
+    now.mockReturnValue(t0 + 49 * 3600 * 1000);
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/about', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse('new'))
+    } as any);
+
+    expect(response.headers.get('x-weeb-cache')).toBe('MISS');
+    expect(await response.text()).toBe('new');
+  });
+
+  it('still renders when the Cache API fails', async () => {
+    const cf = makeCloudflarePlatform();
+    cf.cache.match.mockRejectedValue(new Error('cache down'));
+    cf.cache.put.mockRejectedValue(new Error('cache down'));
+    const handle = await loadHandle();
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', platform: cf.platform }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+    await cf.settle();
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('<html>anon</html>');
+  });
+
+  it('leaves the Knative build alone: no edge headers when platform.cache exists', async () => {
+    const handle = await loadHandle();
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/', platform: { cache: makePageCache() } }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+
+    expect(response.headers.has('x-weeb-cache')).toBe(false);
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=300, s-maxage=3600');
+  });
+
+  it('leaves a platform-less request (dev, tests) alone', async () => {
+    const handle = await loadHandle();
+
+    const response = await handle({
+      event: makeEdgeEvent({ path: '/' }),
+      resolve: makeResolve(htmlResponse())
+    } as any);
+
+    expect(response.headers.has('x-weeb-cache')).toBe(false);
+    expect(response.headers.has('Cache-Control')).toBe(false);
+  });
+});

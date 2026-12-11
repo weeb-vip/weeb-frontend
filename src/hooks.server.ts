@@ -5,6 +5,20 @@ import { env } from '$env/dynamic/private';
 import { AuthStorage } from '$lib/utils/auth-storage';
 import { refreshTokenSSR, isTokenExpired } from '$lib/utils/ssr-token-refresh';
 import { clearAuthCookies } from '$lib/server/auth-cookies';
+import { version } from '$app/environment';
+import {
+  EDGE_CACHE_HEADER,
+  EDGE_CACHE_REASON_HEADER,
+  EDGE_CLIENT_CACHE_CONTROL,
+  edgeCacheFrom,
+  edgeCacheKey,
+  edgeFreshness,
+  edgeLookupDecision,
+  edgeStoreDecision,
+  fromStoredResponse,
+  storedAtOf,
+  toStoredResponse
+} from '$lib/server/edge-cache';
 
 // Config cache for performance
 let configData: any = null;
@@ -30,10 +44,11 @@ let configData: any = null;
  * per-user data into its HTML and fetch it after hydration — then, and only
  * then, `.public()` becomes true.
  *
- * Nothing in this table applies to the Cloudflare build — see the gate in the
- * handler. ttl/swr drive the adapter's Redis cache, which is what the Knative
- * edge tier serves from; maxAge/sMaxAge drive the response header, aimed at the
- * visitor's browser and at that same edge tier. They stay separate numbers
+ * ttl/swr drive the adapter's Redis cache, which is what the Knative edge tier
+ * serves from, and on the Cloudflare build the Workers Cache API entry kept by
+ * $lib/server/edge-cache — same anon-only rule, same numbers. maxAge/sMaxAge
+ * drive the response header, aimed at the visitor's browser and at the Knative
+ * edge tier only; the Cloudflare build never emits them (see the handler). They stay separate numbers
  * because a browser cache is per-visitor and a shared one is not, so they do
  * not want the same values.
  *
@@ -254,7 +269,9 @@ export const handle: Handle = async ({ event, resolve }) => {
   // This hook runs on every build, Cloudflare included — only platform.cache is
   // adapter-knative's. Presence of it is therefore the signal for whether any of
   // this cache policy applies at all: it gates the response header as well as
-  // the directive, so the Cloudflare build emits neither.
+  // the directive, so the Cloudflare build emits neither. The Cloudflare build
+  // caches signed-out HTML through its own path further down instead, which
+  // reads the request's cookies before it looks anything up.
   //
   // Not just tidiness. These values assume a shared cache that keys on auth
   // state — the edge tier segments anon from auth, so an s-maxage there cannot
@@ -278,12 +295,116 @@ export const handle: Handle = async ({ event, resolve }) => {
     pageCache!.ttl(cachePolicy.ttl).swr(cachePolicy.swr).tag(cachePolicy.tags);
   }
 
-  const response = await resolve(event, {
-    // See rocket-loader.ts: without this, Cloudflare defers the script that
-    // starts hydration, and every image on the page waited on that script.
-    transformPageChunk: ({ html }) => shieldFromRocketLoader(html)
+  // Read from the post-refresh state, not from the cookie read at the top of
+  // the hook. A request whose refresh was rejected has had its auth cookies
+  // deleted by now and renders the anonymous page; judging it by the cookies
+  // it arrived with would hand it `private, no-store` and throw away the
+  // shared-cache hit it has every right to.
+  const isAnonymous =
+    !authResult.isLoggedIn && !authResult.tokens.refreshToken && !authResult.tokens.authToken;
+
+  const render = async () =>
+    resolve(event, {
+      // See rocket-loader.ts: without this, Cloudflare defers the script that
+      // starts hydration, and every image on the page waited on that script.
+      transformPageChunk: ({ html }) => shieldFromRocketLoader(html)
+    });
+
+  const finish = (response: Response) => {
+    applyResponseHeaders(response, { cachePolicy, saveData, isAnonymous });
+    return response;
+  };
+
+  // The Cloudflare build's counterpart to the Redis cache above: signed-out
+  // HTML for the same CACHEABLE_ROUTES, in the Workers Cache API. Only where
+  // there is no adapter cache (`pageCache` wins if both somehow exist), so the
+  // Knative build takes exactly the path it took before. See
+  // $lib/server/edge-cache for why this is the Cache API and not an s-maxage
+  // header, and for what keys and excludes an entry.
+  const edge = pageCache ? null : edgeCacheFrom(event.platform);
+  if (!edge) {
+    return finish(await render());
+  }
+
+  const requestUrl = new URL(request.url);
+  const edgePolicy = cachePolicyFor(url.pathname);
+  const decision = edgeLookupDecision({
+    method: request.method,
+    requestUrl,
+    routeUrl: url,
+    headers: request.headers,
+    isDataRequest: event.isDataRequest,
+    isSubRequest: event.isSubRequest,
+    isRemoteRequest: !!(event as { isRemoteRequest?: boolean }).isRemoteRequest,
+    saveData,
+    policy: edgePolicy
   });
 
+  if (!decision.cacheable || !edgePolicy) {
+    const response = finish(await render());
+    response.headers.set(EDGE_CACHE_HEADER, 'BYPASS');
+    response.headers.set(EDGE_CACHE_REASON_HEADER, decision.cacheable ? 'route' : decision.reason);
+    return response;
+  }
+
+  // Past this point the request carries no auth cookie of any name, so no
+  // refresh ran and nothing about it is per-visitor except Save-Data, which
+  // was excluded above.
+  const key = edgeCacheKey(requestUrl, version);
+  const refreshed = !!needsRefresh;
+  const cache = await edge.open().catch(() => null);
+
+  // `owned`: the caller will not send this response anywhere else, so it is
+  // stored as is rather than teed — a teed branch nobody reads would buffer the
+  // whole page in memory until the request ends.
+  const store = (response: Response, owned = false) => {
+    const verdict = edgeStoreDecision(response, { isAnonymous, refreshed });
+    if (!verdict.cacheable || !cache) return verdict;
+    const copy = toStoredResponse(owned ? response : response.clone(), edgePolicy, Date.now());
+    edge.waitUntil(cache.put(key, copy).catch((error) => {
+      console.error('[Hooks] edge cache put failed:', error);
+    }));
+    return verdict;
+  };
+
+  const cached = cache ? await cache.match(key).catch(() => undefined) : undefined;
+  const now = Date.now();
+  const freshness = cached ? edgeFreshness(storedAtOf(cached), now, edgePolicy) : 'expired';
+
+  if (cached && freshness !== 'expired') {
+    if (freshness === 'stale') {
+      // Serve the stale copy now and re-render behind it. Started here, inside
+      // the hook, rather than after returning, so it runs on the same request
+      // SvelteKit is still tracking; its response only ever reaches the cache.
+      edge.waitUntil(
+        render()
+          .then((fresh) => store(finish(fresh), true))
+          .catch((error) => console.error('[Hooks] edge cache revalidation failed:', error))
+      );
+    }
+    const response = fromStoredResponse(cached, now);
+    response.headers.set('Cache-Control', EDGE_CLIENT_CACHE_CONTROL);
+    response.headers.set(EDGE_CACHE_HEADER, freshness === 'fresh' ? 'HIT' : 'STALE');
+    return response;
+  }
+
+  const response = finish(await render());
+  const verdict = store(response);
+  response.headers.set('Cache-Control', EDGE_CLIENT_CACHE_CONTROL);
+  response.headers.set(EDGE_CACHE_HEADER, verdict.cacheable && cache ? 'MISS' : 'BYPASS');
+  if (!verdict.cacheable) response.headers.set(EDGE_CACHE_REASON_HEADER, verdict.reason);
+  return response;
+};
+
+function applyResponseHeaders(
+  response: Response,
+  opts: {
+    cachePolicy: ReturnType<typeof cachePolicyFor>;
+    saveData: boolean;
+    isAnonymous: boolean;
+  }
+) {
+  const { cachePolicy, saveData, isAnonymous } = opts;
   if (response.headers) {
     // Security headers
     response.headers.set('X-Content-Type-Options', 'nosniff');
@@ -320,13 +441,6 @@ export const handle: Handle = async ({ event, resolve }) => {
     // /anime/<slug> 404 or a /season/<bad> redirect would be handed a public
     // max-age, and this codebase has already had to dig itself out of soft-404s
     // being indexed.
-    // Read from the post-refresh state, not from the cookie read at the top of
-    // the hook. A request whose refresh was rejected has had its auth cookies
-    // deleted by now and renders the anonymous page; judging it by the cookies
-    // it arrived with would hand it `private, no-store` and throw away the
-    // shared-cache hit it has every right to.
-    const isAnonymous =
-      !authResult.isLoggedIn && !authResult.tokens.refreshToken && !authResult.tokens.authToken;
     if (cachePolicy && response.status === 200) {
       response.headers.set(
         'Cache-Control',
@@ -338,6 +452,4 @@ export const handle: Handle = async ({ event, resolve }) => {
       response.headers.set('Cache-Control', 'private, no-store');
     }
   }
-
-  return response;
-};
+}
