@@ -1402,10 +1402,14 @@ describe('a page with nothing on it', () => {
     expect(bloc.sections.map((tab) => tab.value)).toEqual(['synopsis', 'characters']);
   });
 
-  it('calls a record with no end date "Airing", which is all the API tells us', () => {
+  it('reads the airing chip from the start and end dates', () => {
     const client = inertClient();
-    seedDetails(client, { id: 'abc' });
+    seedDetails(client, { id: 'abc', startDate: '2020-01-01T00:00:00Z' });
     expect(build({ client }).bloc.airing).toEqual({ label: 'Airing', airing: true });
+
+    const announced = inertClient();
+    seedDetails(announced, { id: 'abc', startDate: '2999-01-01T00:00:00Z' });
+    expect(build({ client: announced }).bloc.airing).toEqual({ label: 'Upcoming', airing: false });
 
     const finished = inertClient();
     seedDetails(finished, { id: 'abc', endDate: '2024-03-22T00:00:00Z' });

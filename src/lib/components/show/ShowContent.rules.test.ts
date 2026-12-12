@@ -299,9 +299,24 @@ describe('the schedule chip', () => {
 });
 
 describe('record shapes', () => {
-  test('an unaired or ongoing show has no end date, and reads as airing', () => {
-    expect(airingChip({ endDate: null })).toEqual({ label: 'Airing', airing: true });
-    expect(airingChip({ endDate: '2024-03-22' })).toEqual({ label: 'Finished', airing: false });
+  test('the airing chip reads the start and end dates against now', () => {
+    const now = new Date('2026-12-12T00:00:00Z');
+    // Started, no end date yet: airing.
+    expect(airingChip({ startDate: '2026-10-03T15:00:00Z', endDate: null }, now)).toEqual({ label: 'Airing', airing: true });
+    // Started, finale still scheduled ahead: airing.
+    expect(airingChip({ startDate: '2026-10-03', endDate: '2026-12-26' }, now)).toEqual({ label: 'Airing', airing: true });
+    // Ended: finished.
+    expect(airingChip({ startDate: '2024-01-05', endDate: '2024-03-22' }, now)).toEqual({ label: 'Finished', airing: false });
+    expect(airingChip({ endDate: '2024-03-22' }, now)).toEqual({ label: 'Finished', airing: false });
+  });
+
+  test('an announced show with no end date is upcoming, not airing', () => {
+    const now = new Date('2026-12-12T00:00:00Z');
+    // Kaketa Tsuki no Mercedes: winter 2027, no end date.
+    expect(airingChip({ startDate: '2027-01-01T05:00:00Z', endDate: null }, now)).toEqual({ label: 'Upcoming', airing: false });
+    // No dates at all: not airing either.
+    expect(airingChip({ startDate: null, endDate: null }, now)).toEqual({ label: 'Upcoming', airing: false });
+    expect(airingChip({ startDate: 'not a date', endDate: null }, now)).toEqual({ label: 'Upcoming', airing: false });
   });
 
   test('studios arrive as an array from some sources and a bare string from others', () => {
