@@ -318,10 +318,30 @@ export function scheduleLabel(live: boolean, aired: boolean): string {
   return live ? 'Airing now' : aired ? 'Recently aired' : 'Next episode';
 }
 
-/** The airing/finished chip. `endDate` is the only signal the record carries. */
-export function airingChip(anime: any): { label: string; airing: boolean } {
-  const airing = !anime?.endDate;
-  return { label: airing ? 'Airing' : 'Finished', airing };
+/**
+ * The upcoming/airing/finished chip, from the record's start and end dates.
+ *
+ * A missing end date alone does not mean airing: announced shows have none
+ * either, so a start date still in the future (or no start date at all) is
+ * "Upcoming". An end date still in the future is a scheduled finale, so the
+ * show is airing until then.
+ */
+export function airingChip(
+  anime: any,
+  now: Date = new Date(),
+): { label: string; airing: boolean } {
+  const at = (v: unknown): number | null => {
+    if (!v) return null;
+    const t = new Date(String(v)).getTime();
+    return Number.isNaN(t) ? null : t;
+  };
+  const start = at(anime?.startDate);
+  const end = at(anime?.endDate);
+  const t = now.getTime();
+
+  if (end !== null && end <= t) return { label: 'Finished', airing: false };
+  if (start === null || start > t) return { label: 'Upcoming', airing: false };
+  return { label: 'Airing', airing: true };
 }
 
 /** Studios arrive as an array from some sources and a bare string from others. */
