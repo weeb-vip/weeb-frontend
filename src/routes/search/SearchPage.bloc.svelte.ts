@@ -5,7 +5,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { configStore } from '$lib/stores/config';
 import { AuthStorage } from '$lib/utils/auth-storage';
 import { animeHref } from '$lib/services/utils';
-import { workSubtitle } from '$lib/utils/workDisplay';
+import { workLength, workSubtitle } from '$lib/utils/workDisplay';
 import { Status } from '../../gql/graphql';
 import {
   filterAndSortHits,
@@ -578,6 +578,16 @@ export class SearchPageBloc {
 
   workSubtitle(work: Hit): string {
     return workSubtitle(work?.type, work?.published_from);
+  }
+
+  /** A work card's hover count line: chapters and volumes, as the index knows them. */
+  workLengthFor(work: Hit): string {
+    return workLength(work?.chapters, work?.volumes);
+  }
+
+  /** A work card's hover chips. Works carry no genres; the readership stands in. */
+  workChipsFor(work: Hit): string[] {
+    return work?.demographic ? [String(work.demographic)] : [];
   }
 
   excerpt(description: string | null | undefined): string {

@@ -1050,6 +1050,15 @@ describe('works', () => {
       'Light novel · 2009',
     );
   });
+
+  it('fills a work card\'s hover panel with its length and readership', async () => {
+    const { bloc } = await searched();
+
+    expect(bloc.workLengthFor({ chapters: 380, volumes: 42 })).toBe('380 chapters · 42 volumes');
+    expect(bloc.workLengthFor({})).toBe('');
+    expect(bloc.workChipsFor({ demographic: 'Seinen' })).toEqual(['Seinen']);
+    expect(bloc.workChipsFor({})).toEqual([]);
+  });
 });
 
 describe('hrefFor', () => {
