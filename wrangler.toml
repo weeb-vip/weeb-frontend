@@ -18,13 +18,13 @@ compatibility_date = "2025-09-19"
 # the visitor's colo. Signed-out pages are served from the zone cache before
 # the function runs, so placement only affects renders that miss it.
 #
-# An explicit region, not `mode = "smart"`: Smart never moved the function
-# (no cf-placement header, renders stayed in the visitor's colo), most likely
-# because gateway.weeb.vip is proxied by Cloudflare, so every colo looks close
-# to it. gcp:europe-north1 (Hamina, Finland) is the nearest cloud region to
-# the Helsinki cluster; the function runs in the Cloudflare colo closest to it.
+# Smart, not a pinned region. `region = "gcp:europe-north1"` (v1.137.0) did
+# move the function -- the dashboard showed it -- but signed-in pages measured
+# from Miami went from ~0.3-0.7s to ~0.8-2.4s, so it came back out. Smart has
+# never visibly moved the function (no cf-placement header), which at worst
+# leaves renders where they were before placement was tried.
 [placement]
-region = "gcp:europe-north1"
+mode = "smart"
 
 [vars]
 # Signed-out HTML lives in the weeb.vip zone cache (needs the two zone cache
