@@ -61,8 +61,24 @@ const ASSETS = new Set([...build, ...files]);
 // by release, so an older worker still in control only ever serves URLs from
 // its own build - which the newer HTML no longer asks for. There is no stale
 // asset window to close by rushing.
-sw.addEventListener('install', () => {
-  // Intentionally empty: nothing is precached, so there is no install work.
+sw.addEventListener('install', (event) => {
+  // Nothing is precached, so the only install work is the routing below.
+  //
+  // Navigations go straight to the network without starting this worker.
+  // The fetch handler already ignores them, but a registered fetch handler
+  // still makes the browser boot the worker before every page request and
+  // wait for it to decline: about 280ms between fetchStart and requestStart
+  // on a signed-in show page in Chrome, all before the HTML is even asked
+  // for. The Static Routing API (Chrome 123+) lets the browser skip that.
+  // Browsers without it ignore the call and keep today's behaviour.
+  const routes = (event as InstallEvent & { addRoutes?: (rules: unknown) => Promise<void> }).addRoutes;
+  if (typeof routes === 'function') {
+    event.waitUntil(
+      routes
+        .call(event, [{ condition: { requestMode: 'navigate' }, source: 'network' }])
+        .catch(() => {})
+    );
+  }
 });
 
 sw.addEventListener('activate', (event) => {
@@ -85,7 +101,9 @@ sw.addEventListener('fetch', (event) => {
 
   // Navigations are deliberately not handled: HTML is server rendered and must
   // always come from the network, otherwise a deploy serves last release's
-  // markup pointing at asset hashes that no longer exist.
+  // markup pointing at asset hashes that no longer exist. Where the Static
+  // Routing API exists they never reach this handler (see install); this is
+  // the fallback for browsers without it.
   if (request.mode === 'navigate') return;
 
   const url = new URL(request.url);
