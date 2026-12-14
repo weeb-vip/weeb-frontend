@@ -36,6 +36,9 @@
     genres = [],
     description = '',
     episodeCount = null,
+    /** The hover panel's count line, for records not counted in episodes
+     * ("120 chapters · 12 volumes"). Wins over `episodeCount`. */
+    countLabel = '',
     onList = null,
     /** Above the fold: eager + fetchpriority=high, so a grid's first row can be the LCP without waiting. */
     priority = false,
@@ -55,6 +58,7 @@
     genres?: string[];
     description?: string;
     episodeCount?: number | null;
+    countLabel?: string;
     /** The viewer's own list status, if the show is on it. */
     onList?: string | null;
     priority?: boolean;
@@ -114,9 +118,9 @@
         <!-- No score here. It is already in the corner of this very poster:
              the card used to draw the same number twice, once mono without a
              star and once sans with one. -->
-        {#if episodeCount}
+        {#if countLabel || episodeCount}
           <div class="hover-meta">
-            <span class="hover-meta-item">{episodeCount} episodes</span>
+            <span class="hover-meta-item">{countLabel || `${episodeCount} episodes`}</span>
           </div>
         {/if}
         {#if genres.length > 0}

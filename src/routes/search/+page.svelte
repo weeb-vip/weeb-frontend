@@ -458,6 +458,8 @@
                 score={work.score}
                 sub={bloc.workSubtitle(work)}
                 description={work.description || ""}
+                countLabel={bloc.workLengthFor(work)}
+                genres={bloc.workChipsFor(work)}
                 href={bloc.workHref(work)}
               />
             {/each}

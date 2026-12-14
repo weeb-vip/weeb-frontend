@@ -1,6 +1,6 @@
 import { fromStore, type Readable } from 'svelte/store';
 import { isPhone, isTablet } from '$lib/stores/viewport';
-import { workSubtitle } from '$lib/utils/workDisplay';
+import { workLength, workSubtitle } from '$lib/utils/workDisplay';
 import { shelfLabel } from '$lib/services/api/graphql/works';
 
 /** A work as the shelves read one. Loose: the cards render the record verbatim. */
@@ -12,6 +12,10 @@ export type WorkSummary = {
   type?: string | null;
   publishedFrom?: string | null;
   score?: number | null;
+  synopsis?: string | null;
+  chapters?: number | null;
+  volumes?: number | null;
+  demographic?: string | null;
   [key: string]: any;
 };
 
@@ -215,5 +219,16 @@ export class WorksBrowseBloc {
 
   subtitleFor(work: WorkSummary): string {
     return workSubtitle(work.type, work.publishedFrom);
+  }
+
+  /** The hover panel's count line: chapters and volumes, as known. */
+  lengthFor(work: WorkSummary): string {
+    return workLength(work.chapters, work.volumes);
+  }
+
+  /** The hover panel's chips. Works carry no genres; the readership is the
+   * nearest thing to one a reader scans for. */
+  chipsFor(work: WorkSummary): string[] {
+    return work.demographic ? [work.demographic] : [];
   }
 }

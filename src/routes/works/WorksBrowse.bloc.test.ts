@@ -482,6 +482,22 @@ describe('row helpers', () => {
 
     expect(bloc.subtitleFor(work('x'))).toBe('Work');
   });
+
+  it('gives the hover panel chapters and volumes, only those it knows', () => {
+    const { bloc } = setup();
+
+    expect(bloc.lengthFor(work('x', { chapters: 1203, volumes: 112 }))).toBe('1,203 chapters · 112 volumes');
+    expect(bloc.lengthFor(work('x', { chapters: 45, volumes: null }))).toBe('45 chapters');
+    expect(bloc.lengthFor(work('x', { chapters: 0, volumes: 1 }))).toBe('1 volume');
+    expect(bloc.lengthFor(work('x'))).toBe('');
+  });
+
+  it('chips the readership in place of genres, which works do not carry', () => {
+    const { bloc } = setup();
+
+    expect(bloc.chipsFor(work('x', { demographic: 'Seinen' }))).toEqual(['Seinen']);
+    expect(bloc.chipsFor(work('x'))).toEqual([]);
+  });
 });
 
 /* ── The plain reads and the defaults ────────────────────────────────────── */

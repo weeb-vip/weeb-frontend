@@ -46,3 +46,19 @@ export function workSubtitle(
 ): string {
   return [readableWorkType(type), workYear(publishedFrom)].filter(Boolean).join(' · ');
 }
+
+/**
+ * A work's length for a card's hover panel: "120 chapters · 12 volumes".
+ *
+ * Either count can be missing -- an ongoing series has no volume total yet and
+ * some light novels list volumes only -- so each is shown only when known, and
+ * a work with neither gets an empty string rather than "0 chapters".
+ */
+export function workLength(
+  chapters: number | null | undefined,
+  volumes: number | null | undefined,
+): string {
+  const part = (n: number | null | undefined, one: string) =>
+    n && n > 0 ? `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}` : null;
+  return [part(chapters, 'chapter'), part(volumes, 'volume')].filter(Boolean).join(' · ');
+}
