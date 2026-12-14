@@ -195,14 +195,20 @@ token) -> deploy this build -> `EDGE_HTML_CACHE=cdn` + redeploy -> check
 `cf-cache-status` and signed-in pages -> Smart Placement (`wrangler.toml`).
 Smart Placement needs up to 15 minutes of traffic before it moves the function.
 
-`mode = "smart"` never moved it here: after 30+ minutes there was no
+`mode = "smart"` never visibly moved it here: after 30+ minutes there was no
 `cf-placement` header and signed-in renders stayed in the visitor's colo with
 unchanged timings. Smart learns from the function's subrequests, and
-gateway.weeb.vip is proxied by Cloudflare, so it looks equally close from every
-colo. The file therefore uses an explicit hint, `[placement] region =
-"gcp:europe-north1"` (Hamina, Finland, next to the Helsinki cluster). Check it
-with `curl -sI https://weeb.vip/profile -H 'Cookie: session=x' | grep -i
-cf-placement` (expect `remote-<colo>`), then compare signed-in timings.
+gateway.weeb.vip is proxied by Cloudflare, so it likely looks equally close
+from every colo.
+
+An explicit hint was tried in v1.137.0: `[placement] region =
+"gcp:europe-north1"` (Hamina, Finland, next to the Helsinki cluster). Pages
+honoured it (Settings -> Runtime -> Placement showed the region), but signed-in
+pages measured from Miami got slower, not faster: `/` 501ms -> 1,132ms,
+`/airing` 696ms -> 2,376ms, `/profile` 544ms -> 1,290ms, `/feed` 278ms ->
+980ms. The API itself was also slow at the time, so the regression is not
+proven to be placement's, but it was reverted to `mode = "smart"` rather than
+left to find out. Re-measure signed-in pages before trying a region again.
 
 Rollback, in reverse: remove `[placement]` from `wrangler.toml` (or delete the
 file to hand settings back to the dashboard) + deploy; `EDGE_HTML_CACHE` set to
