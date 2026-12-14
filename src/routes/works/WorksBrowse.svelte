@@ -110,6 +110,9 @@
             imagePath="works"
             score={work.score}
             sub={bloc.subtitleFor(work)}
+            description={work.synopsis || ''}
+            countLabel={bloc.lengthFor(work)}
+            genres={bloc.chipsFor(work)}
             href={bloc.hrefForWork(work)}
             priority={index < 6}
           />
@@ -160,6 +163,9 @@
             imagePath="works"
             score={work.score}
             sub={bloc.subtitleFor(work)}
+            description={work.synopsis || ''}
+            countLabel={bloc.lengthFor(work)}
+            genres={bloc.chipsFor(work)}
             href={bloc.hrefForWork(work)}
             priority={shelfIndex === 0 && index < 6}
           />

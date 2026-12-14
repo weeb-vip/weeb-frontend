@@ -197,6 +197,16 @@ describe("PosterCard", () => {
       );
     });
 
+    it("shows a count label in place of episodes for a work counted otherwise", () => {
+      const { container } = render(PosterCard, {
+        props: { ...base, episodeCount: 26, countLabel: "120 chapters · 12 volumes" },
+      });
+
+      const meta = container.querySelector(".hover-meta");
+      expect(meta).toHaveTextContent("120 chapters · 12 volumes");
+      expect(meta).not.toHaveTextContent("episodes");
+    });
+
     it("does not repeat the score inside the overlay -- it is already in the corner", () => {
       const { container } = render(PosterCard, {
         props: { ...base, score: 8.4 },

@@ -327,8 +327,9 @@ export const getCurrentlyPublishingWorks = graphql(/* GraphQL */`
 // and queries.test.ts compares the two documents so the next divergence fails
 // in CI rather than in a page that quietly stops drawing a field.
 //
-// Only what a card draws. Synopsis is deliberately absent: it is the widest
-// column in the table and a shelf of twenty covers has nowhere to put it.
+// Only what a card draws, hover panel included: synopsis, chapter and volume
+// counts and demographic are what the panel shows, as an anime card shows its
+// description, episode count and genres. Works carry no genres.
 export const getWorksOverview = graphql(/* GraphQL */`
     query getWorksOverview($popular: WorksInput!, $rated: WorksInput!, $newest: WorksInput!) {
         popular: works(input: $popular) {
@@ -343,6 +344,10 @@ export const getWorksOverview = graphql(/* GraphQL */`
                 score
                 members
                 publishedFrom
+                synopsis
+                chapters
+                volumes
+                demographic
             }
         }
         rated: works(input: $rated) {
@@ -357,6 +362,10 @@ export const getWorksOverview = graphql(/* GraphQL */`
                 score
                 members
                 publishedFrom
+                synopsis
+                chapters
+                volumes
+                demographic
             }
         }
         newest: works(input: $newest) {
@@ -371,6 +380,10 @@ export const getWorksOverview = graphql(/* GraphQL */`
                 score
                 members
                 publishedFrom
+                synopsis
+                chapters
+                volumes
+                demographic
             }
         }
     }
@@ -393,6 +406,10 @@ export const getWorksByType = graphql(/* GraphQL */`
                 score
                 members
                 publishedFrom
+                synopsis
+                chapters
+                volumes
+                demographic
             }
         }
     }
