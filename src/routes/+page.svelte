@@ -236,6 +236,9 @@
             imagePath="works"
             score={work.score}
             sub={bloc.workSub(work)}
+            description={work.synopsis || ''}
+            countLabel={bloc.workLengthFor(work)}
+            genres={bloc.workChipsFor(work)}
             href={`/manga/${work.urlSlug}`}
           />
         {/each}

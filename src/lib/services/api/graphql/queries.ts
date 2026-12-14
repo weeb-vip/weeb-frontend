@@ -297,9 +297,8 @@ export const getAnimeDetailsBySlug = graphql(/* GraphQL */`
 // there is nothing to show.
 // The homepage's reading row: ongoing works, most widely read first.
 //
-// Only the fields a card draws. The synopsis in particular is deliberately
-// absent -- it is the widest column in the table, and a row of twelve covers
-// has nowhere to put it.
+// Only the fields a card draws, hover panel included: synopsis, chapter and
+// volume counts and demographic fill it, as on the work browse shelves.
 export const getCurrentlyPublishingWorks = graphql(/* GraphQL */`
     query getCurrentlyPublishingWorks($limit: Int) {
         currentlyPublishingWorks(limit: $limit) {
@@ -310,6 +309,10 @@ export const getCurrentlyPublishingWorks = graphql(/* GraphQL */`
             type
             score
             publishedFrom
+            synopsis
+            chapters
+            volumes
+            demographic
         }
     }
 `);

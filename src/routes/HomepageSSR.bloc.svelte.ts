@@ -22,7 +22,7 @@ import { loggedInStore } from '$lib/stores/auth';
 import { animeNotificationService } from '$lib/services/animeNotifications';
 import { AuthStorage } from '$lib/utils/auth-storage';
 import { getSeasonDisplayName, getSeasonOptions } from '$lib/utils/seasonUtils';
-import { workSubtitle } from '$lib/utils/workDisplay';
+import { workLength, workSubtitle } from '$lib/utils/workDisplay';
 import { normalizeStatus } from '$lib/utils/status';
 
 /** How often the hero and the rail re-read the clock, together. */
@@ -104,6 +104,10 @@ export interface PublishingWork {
   score?: number | null;
   publishedFrom?: string | null;
   urlSlug?: string | null;
+  synopsis?: string | null;
+  chapters?: number | null;
+  volumes?: number | null;
+  demographic?: string | null;
   [key: string]: unknown;
 }
 
@@ -690,5 +694,15 @@ export class HomepageBloc {
 
   workSub(work: PublishingWork): string {
     return workSubtitle(work.type, work.publishedFrom);
+  }
+
+  /** The hover panel's count line: chapters and volumes, as known. */
+  workLengthFor(work: PublishingWork): string {
+    return workLength(work.chapters, work.volumes);
+  }
+
+  /** The hover panel's chips. Works carry no genres; the readership stands in. */
+  workChipsFor(work: PublishingWork): string[] {
+    return work.demographic ? [work.demographic] : [];
   }
 }

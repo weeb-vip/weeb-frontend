@@ -208,6 +208,15 @@ describe('the publishing-works shelf', () => {
     );
     expect(bloc.workSub({ id: 'w', type: null, publishedFrom: null })).toBe('Work');
   });
+
+  it('fills a work card\'s hover panel with its length and readership', () => {
+    const { bloc } = makeBloc();
+
+    expect(bloc.workLengthFor({ id: 'w', chapters: 232, volumes: 24 })).toBe('232 chapters · 24 volumes');
+    expect(bloc.workLengthFor({ id: 'w', chapters: null, volumes: null })).toBe('');
+    expect(bloc.workChipsFor({ id: 'w', demographic: 'Shounen' })).toEqual(['Shounen']);
+    expect(bloc.workChipsFor({ id: 'w' })).toEqual([]);
+  });
 });
 
 /* ── The season shelf ────────────────────────────────────────────────────── */
