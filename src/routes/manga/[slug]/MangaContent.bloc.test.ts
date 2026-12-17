@@ -414,6 +414,22 @@ describe('adaptations', () => {
   });
 });
 
+describe('characters', () => {
+  it('has a section only when the server count says the work has a cast', () => {
+    expect(build({ ...berserk, characterCount: { total: 87 } }).bloc.hasCharacters).toBe(true);
+    // Every work today: work_character_link is empty, so no heading over nothing.
+    expect(build({ ...berserk, characterCount: { total: 0 } }).bloc.hasCharacters).toBe(false);
+    expect(build({ ...berserk, characterCount: null }).bloc.hasCharacters).toBe(false);
+    expect(build(berserk).bloc.hasCharacters).toBe(false);
+    expect(build(null).bloc.hasCharacters).toBe(false);
+  });
+
+  it('keys the cast on the slug, since anime-api reaches a work’s cast by slug', () => {
+    expect(build({ ...berserk, urlSlug: 'berserk' }).bloc.characterKey).toBe('berserk');
+    expect(build(null).bloc.characterKey).toBe('');
+  });
+});
+
 /* ── Boundaries ──────────────────────────────────────────────────────────── */
 
 describe('a page with no record', () => {

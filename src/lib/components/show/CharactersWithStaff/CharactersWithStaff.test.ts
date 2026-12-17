@@ -50,7 +50,7 @@ function port(queryFn: QueryFn): CharacterPagePort {
 
 function makeBloc(queryFn: QueryFn = vi.fn(async (role: string) => pageOf(CAST, role))) {
   return new CharactersWithStaffBloc({
-    source: () => ({ animeId: 'a1', castHref: CAST_HREF }),
+    source: () => ({ id: 'a1', castHref: CAST_HREF }),
     characters: port(queryFn),
     queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   });
@@ -253,6 +253,52 @@ describe('CharactersWithStaff', () => {
 
     expect(await screen.findByText('No character data available.')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Filter characters by role' })).not.toBeInTheDocument();
+  });
+
+  describe('with no cast page to link to (a manga)', () => {
+    function renderWorkCast(queryFn: QueryFn) {
+      const bloc = new CharactersWithStaffBloc({
+        source: () => ({ id: 'berserk', castHref: '' }),
+        characters: port(queryFn),
+        queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+      });
+      const view = render(CharactersWithStaff, { props: { bloc } });
+      bloc.request();
+      return { ...view, bloc };
+    }
+
+    it('filters in place with plain buttons, not links to a page that does not exist', async () => {
+      const queryFn = vi.fn(async (role: string) => pageOf(CAST, role));
+      const { container } = renderWorkCast(queryFn);
+      const strip = await screen.findByRole('group', { name: 'Filter characters by role' });
+
+      expect(within(strip).queryAllByRole('link')).toHaveLength(0);
+      await userEvent.click(within(strip).getByRole('button', { name: 'Main' }));
+
+      await waitFor(() => expect(cardNames(container)).toEqual(['Adam', 'Nia']));
+      expect(queryFn).toHaveBeenLastCalledWith('MAIN');
+    });
+
+    it('says how much of a long cast is not shown instead of a "View all" to nowhere', async () => {
+      renderWorkCast(vi.fn(async (role: string) => pageOf(CAST, role, 90)));
+
+      expect(await screen.findByText('Showing 4 of 90 characters')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /View all/ })).not.toBeInTheDocument();
+    });
+
+    it('draws the cards without a voice-actor line', async () => {
+      const { container } = renderWorkCast(
+        vi.fn(async () => ({
+          total: 1,
+          page: 1,
+          perPage: 24,
+          characters: [{ character: { id: 'guts', name: 'Guts', role: 'Main' }, staff: [] }],
+        })),
+      );
+
+      await waitFor(() => expect(cardNames(container)).toEqual(['Guts']));
+      expect(container.querySelector('.char-va')).toBeNull();
+    });
   });
 
   it('says what happened when the fetch fails, and retries', async () => {

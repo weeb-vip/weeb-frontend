@@ -25,6 +25,8 @@ export type Work = {
   synopsis?: string | null;
   adaptations?: any[] | null;
   userWork?: any;
+  /** `characterPage(perPage: 1) { total }`: only whether the work has a cast. */
+  characterCount?: { total?: number | null } | null;
   [key: string]: any;
 };
 
@@ -392,5 +394,20 @@ export class MangaContentBloc {
    */
   get noAdaptationsMessage(): string {
     return `No anime has been made from this ${this.readableType.toLowerCase()} — or none that we know of yet.`;
+  }
+
+  /**
+   * Whether the page has a Characters section at all. Decided from the count
+   * the server load already fetched, so a work with no cast -- most of them --
+   * never shows a heading over a skeleton that turns into nothing. The cards
+   * themselves load in the browser when the section nears the viewport.
+   */
+  get hasCharacters(): boolean {
+    return (this.work?.characterCount?.total ?? 0) > 0;
+  }
+
+  /** What the cast port is keyed on: anime-api reaches a work's cast by slug. */
+  get characterKey(): string {
+    return this.work?.urlSlug ?? '';
   }
 }

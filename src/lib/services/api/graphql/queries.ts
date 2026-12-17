@@ -462,6 +462,37 @@ export const getWorkBySlug = graphql(/* GraphQL */`
                 episodeCount
                 tags
             }
+            # Only whether the work has a cast, so the page can leave the
+            # Characters section out entirely when it has none (most works, and
+            # every work until the scraper's manga cast step has run). The cards
+            # themselves load in the browser, as on the anime page.
+            characterCount: characterPage(perPage: 1) {
+                total
+            }
+        }
+    }
+`)
+
+// One page of a work's cast, main characters first. Reached through
+// workBySlug because anime-api has no work-by-id query; the slug is what the
+// manga page has anyway. No voice actors: a manga has none, so staff is not
+// asked for and the cards render without that line.
+export const queryCharacterPageByWorkSlug = graphql(`
+    query CharacterPageByWorkSlug($slug: String!, $page: Int, $perPage: Int, $role: CharacterRole) {
+        workBySlug(slug: $slug) {
+            id
+            characterPage(page: $page, perPage: $perPage, role: $role) {
+                total
+                page
+                perPage
+                characters {
+                    character {
+                        id
+                        name
+                        role
+                    }
+                }
+            }
         }
     }
 `)

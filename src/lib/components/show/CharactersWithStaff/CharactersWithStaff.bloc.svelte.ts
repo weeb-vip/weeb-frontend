@@ -66,19 +66,27 @@ export interface CharacterPageResult {
 
 /**
  * Where a page of the cast comes from. Narrowed to "the query options for this
- * anime in this role", which is all the bloc uses -- a story hands over a
+ * title in this role", which is all the bloc uses -- a story hands over a
  * resolved (or never-resolving, or rejecting) promise instead of a client.
+ *
+ * `id` is whatever the port keys on: an anime's id for the show page
+ * (getCharacterPage), a work's slug for the manga page (getWorkCharacterPage,
+ * since anime-api has no work-by-id query).
  */
 export type CharacterPagePort = (
-  animeId: string,
+  id: string,
   role: CharacterRoleFilter,
 ) => {
   queryKey: readonly unknown[];
   queryFn: () => Promise<CharacterPageResult | null | undefined>;
 };
 
-/** What the view knows: which anime, and where its full cast page lives. */
-export type CharactersAccessor = () => { animeId: string; castHref: string };
+/**
+ * What the view knows: which title (as the port keys it), and where its full
+ * cast page lives. `castHref` is empty for a title with no cast page -- a
+ * manga, today -- and the section then offers no links out.
+ */
+export type CharactersAccessor = () => { id: string; castHref: string };
 
 export interface CharactersWithStaffDeps {
   source?: CharactersAccessor;
@@ -113,17 +121,17 @@ export class CharactersWithStaffBloc {
   #requested = $state(false);
 
   constructor({
-    source = () => ({ animeId: '', castHref: '' }),
+    source = () => ({ id: '', castHref: '' }),
     characters = getCharacterPage as CharacterPagePort,
     queryClient = defaultQueryClient(),
   }: CharactersWithStaffDeps = {}) {
     this.#source = source;
 
     const options = toStore(() => {
-      const { animeId } = this.#source();
+      const { id } = this.#source();
       return {
-        ...characters(animeId, roleParam(this.#filter)),
-        enabled: this.#requested && Boolean(animeId),
+        ...characters(id, roleParam(this.#filter)),
+        enabled: this.#requested && Boolean(id),
         // Switching filter keeps the current cards up until the next page
         // lands, instead of collapsing the section to a skeleton and back.
         placeholderData: keepPreviousData,
@@ -198,14 +206,22 @@ export class CharactersWithStaffBloc {
     return Math.max(0, this.total - this.entries.length);
   }
 
-  /** The cast page in the current filter: where "View all" goes. */
-  get allHref(): string {
-    return castFilterHref(this.#source().castHref, this.#filter);
+  /** Whether there is a full cast page to link to. */
+  get hasCastPage(): boolean {
+    return Boolean(this.#source().castHref);
   }
 
-  /** A filter chip's link: the cast page, so the chips work without a script. */
-  filterHref(filter: CharacterFilter): string {
-    return castFilterHref(this.#source().castHref, filter);
+  /** The cast page in the current filter: where "View all" goes. Empty without one. */
+  get allHref(): string {
+    return this.hasCastPage ? castFilterHref(this.#source().castHref, this.#filter) : '';
+  }
+
+  /**
+   * A filter chip's link: the cast page, so the chips work without a script.
+   * Undefined without a cast page, so the chip is a plain button.
+   */
+  filterHref(filter: CharacterFilter): string | undefined {
+    return this.hasCastPage ? castFilterHref(this.#source().castHref, filter) : undefined;
   }
 
   selectFilter(filter: string): void {

@@ -185,6 +185,11 @@ describe('query keys', () => {
       'getCharacterPage',
       () => queryOptions.getCharacterPage('anime-1'),
       ['characterPage', 'anime-1', 'ALL', 1, 24]
+    ],
+    [
+      'getWorkCharacterPage',
+      () => queryOptions.getWorkCharacterPage('berserk'),
+      ['workCharacterPage', 'berserk', 'ALL', 1, 24]
     ]
   ];
 
@@ -296,6 +301,37 @@ describe('queryFn requests', () => {
     });
     expect(sentBody().operationName).toBe('getAnimeDetailsByID');
     expect(sentBody().variables).toEqual({ id: 'anime-1' });
+  });
+
+  it('getWorkCharacterPage asks by slug and hands back a cast with no voice actors', async () => {
+    fetchMock.mockResolvedValue(
+      gqlOk({
+        workBySlug: {
+          id: 'w1',
+          characterPage: {
+            total: 1,
+            page: 1,
+            perPage: 24,
+            characters: [{ character: { id: 'c1', name: 'Guts', role: 'Main' } }]
+          }
+        }
+      })
+    );
+
+    await expect(queryOptions.getWorkCharacterPage('berserk', 'MAIN').queryFn()).resolves.toEqual({
+      total: 1,
+      page: 1,
+      perPage: 24,
+      characters: [{ character: { id: 'c1', name: 'Guts', role: 'Main' }, staff: [] }]
+    });
+    expect(sentBody().operationName).toBe('CharacterPageByWorkSlug');
+    expect(sentBody().variables).toEqual({ slug: 'berserk', role: 'MAIN', page: 1, perPage: 24 });
+  });
+
+  it('getWorkCharacterPage is null for a slug nothing claims', async () => {
+    fetchMock.mockResolvedValue(gqlOk({ workBySlug: null }));
+
+    await expect(queryOptions.getWorkCharacterPage('nope').queryFn()).resolves.toBeNull();
   });
 
   it('fetchDetails refuses an empty id before touching the network', async () => {
