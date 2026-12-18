@@ -77,10 +77,13 @@ test('the role filter narrows the cast in place', async ({ page, request }) => {
 
   // Still on the manga page -- the filter refetches here, it does not navigate.
   await expect(page).toHaveURL(new RegExp(`/manga/${WITH_CAST}`));
-  await expect(cards.first()).toBeVisible();
-  const roles = await cards.locator('.char-role').allTextContents();
-  expect(roles.length).toBeGreaterThan(0);
-  for (const role of roles) expect(role).toMatch(/main/i);
+  // Retrying assertions, not a one-off read: the refetch replaces the grid a
+  // moment after the click, and reading the roles straight away caught the
+  // unfiltered cast (a "Supporting" card) on CI. The unfiltered cast always has
+  // supporting cards, so this cannot pass before the filter has applied.
+  const roles = cards.locator('.char-role');
+  await expect(roles.filter({ hasNotText: /main/i })).toHaveCount(0, { timeout: 10000 });
+  await expect(roles.first()).toHaveText(/main/i);
 });
 
 test('a manga without a cast has no Characters section at all', async ({ page, request }) => {
