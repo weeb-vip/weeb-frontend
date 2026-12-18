@@ -62,7 +62,7 @@ function stubPage(result: Result): CharacterPagePort {
 
 function bloc(result: Result) {
   const b = new CharactersWithStaffBloc({
-    source: () => ({ animeId: `anime-${result}`, castHref: '/anime/frieren/characters' }),
+    source: () => ({ id: `anime-${result}`, castHref: '/anime/frieren/characters' }),
     characters: stubPage(result),
     queryClient: createQueryClient(),
   });

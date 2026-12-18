@@ -79,7 +79,8 @@ import {
   queryWatchedEpisodes, mutateMarkEpisodeWatched, mutateUnmarkEpisodeWatched,
   queryReadChapters, mutateMarkChapterRead, mutateUnmarkChapterRead,
   mutationCreateSession, mutationRefreshToken, mutationRequestPasswordReset, mutationResetPassword, mutationResendVerificationEmail,
-  mutationRegister, mutationLogout, queryCharacterPageByAnimeID, queryUserAnimes, queryUserAnimeCount, queryUserDetails,
+  mutationRegister, mutationLogout, queryCharacterPageByAnimeID,
+  queryCharacterPageByWorkSlug, queryUserAnimes, queryUserAnimeCount, queryUserDetails,
   queryUserWorks, queryUserWorkStatusCounts, queryUserAnimeStatusCounts
 } from "$lib/services/api/graphql/queries";
 
@@ -924,6 +925,35 @@ export const getCharacterPage = (
       perPage,
     });
     return data.characterPageByAnimeId;
+  },
+});
+
+/**
+ * One page of a work's cast, by the work's slug. The same shape as an anime's
+ * page, with `staff` filled in as empty: a manga has no voice actors, so the
+ * shared card renders without that line.
+ */
+export const getWorkCharacterPage = (
+  slug: string,
+  role: CharacterRoleFilter = 'ALL',
+  page = 1,
+  perPage = CHARACTER_PAGE_SIZE,
+) => ({
+  queryKey: ['workCharacterPage', slug, role, page, perPage],
+  queryFn: async () => {
+    const client = await AuthenticatedClient();
+    const data = await client.request(queryCharacterPageByWorkSlug, {
+      slug,
+      role: role as any,
+      page,
+      perPage,
+    });
+    const cast = data.workBySlug?.characterPage;
+    if (!cast) return null;
+    return {
+      ...cast,
+      characters: cast.characters.map((entry) => ({ ...entry, staff: [] })),
+    };
   },
 });
 

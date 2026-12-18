@@ -34,6 +34,11 @@
   import InfoList from '$lib/components/show/InfoList';
   import OverviewSplit from '$lib/components/show/OverviewSplit';
   import SectionHeader from '$lib/components/primitives/SectionHeader';
+  import CharactersWithStaff, {
+    CharactersWithStaffBloc,
+    type CharacterPagePort,
+  } from '$lib/components/show/CharactersWithStaff';
+  import { getWorkCharacterPage } from '$lib/services/query-options';
   import { GetImageFromAnime } from '$lib/services/utils';
   import { MangaContentBloc, type Work } from './MangaContent.bloc.svelte';
 
@@ -59,6 +64,13 @@
     };
     bloc?: MangaContentBloc;
   } = $props();
+
+  // The anime page's cast section, on a work's port. No cast page to link to
+  // (castHref ''), so the section shows the first page and says how many more.
+  const characters = new CharactersWithStaffBloc({
+    source: () => ({ id: bloc.characterKey, castHref: '' }),
+    characters: getWorkCharacterPage as CharacterPagePort,
+  });
 
   /**
    * The hero's progress control. Created here, in component init, as the page
@@ -194,6 +206,13 @@
           <InfoList rows={bloc.information} />
         </section>
       {/snippet}
+
+      {#if bloc.hasCharacters}
+        <section class="section" aria-labelledby="characters-heading">
+          <SectionHeader title="Characters" id="characters-heading" size="sub" rule />
+          <CharactersWithStaff bloc={characters} />
+        </section>
+      {/if}
 
       <section class="section" aria-labelledby="adaptations-heading">
         <SectionHeader title="Anime adaptations" id="adaptations-heading" size="sub" rule />

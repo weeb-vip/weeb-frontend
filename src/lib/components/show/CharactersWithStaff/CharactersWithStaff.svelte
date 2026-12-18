@@ -15,13 +15,14 @@
    * A view over the bloc: it decides what is on screen, this renders it.
    */
   let {
-    animeId,
-    /** The full cast page, `/anime/<slug>/characters`. */
-    castHref,
-    bloc = new CharactersWithStaffBloc({ source: () => ({ animeId, castHref }) }),
+    animeId = '',
+    /** The full cast page, `/anime/<slug>/characters`. Empty when there is none. */
+    castHref = '',
+    /** Pass a bloc built on another port to show a work's cast (see the manga page). */
+    bloc = new CharactersWithStaffBloc({ source: () => ({ id: animeId, castHref }) }),
   }: {
-    animeId: string;
-    castHref: string;
+    animeId?: string;
+    castHref?: string;
     bloc?: CharactersWithStaffBloc;
   } = $props();
 </script>
@@ -36,7 +37,9 @@
        <style> is unscoped on purpose: it has to reach the skeleton's class. -->
   <noscript>
     <style>.chars-loading { display: none !important; }</style>
-    <p class="chars-noscript"><a href={castHref}>See the full cast</a></p>
+    {#if bloc.hasCastPage}
+      <p class="chars-noscript"><a href={bloc.allHref}>See the full cast</a></p>
+    {/if}
   </noscript>
   <!-- The cast's shape while it loads: the filter row and a grid of cards,
        so the section holds its place and nothing below it jumps. -->
@@ -103,7 +106,7 @@
         message="No characters found for this filter."
         action={{ label: 'Show all', onClick: () => bloc.selectFilter('all'), variant: 'ghost' }}
       />
-    {:else if bloc.hiddenCount > 0}
+    {:else if bloc.hiddenCount > 0 && bloc.hasCastPage}
       <!-- The rest of a long cast is its own page: server-rendered, paged,
            and linkable, rather than a thousand cards laid out here. -->
       <div class="chars-more">
@@ -111,6 +114,10 @@
           View all {bloc.total} characters
         </Button>
       </div>
+    {:else if bloc.hiddenCount > 0}
+      <!-- No cast page to send the rest to (a manga, for now): say how much
+           is not shown rather than let the grid pass for the whole cast. -->
+      <p class="chars-count">Showing {bloc.entries.length} of {bloc.total} characters</p>
     {/if}
   </div>
 {/if}
@@ -121,6 +128,13 @@
     display: flex;
     justify-content: center;
     margin-top: 20px;
+  }
+
+  .chars-count {
+    margin: 0;
+    text-align: center;
+    font-size: 14px;
+    color: var(--weeb-fg-secondary);
   }
 
   .chars-skeleton-filters {
